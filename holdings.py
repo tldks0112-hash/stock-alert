@@ -303,6 +303,11 @@ def extras(rt, market, t, res, df, bdata, fcache, now):
         res["lev"] = {**(info or {"x": L[0]}), "base": L[2], "split": mc.LEV_SPLIT_MAX}
     if mc.is_semi(t):
         res["semi"] = True
+    try:                                           # 지지선 · 저항선 + 먼저 닿을 확률 (차트에 표시)
+        closed = rt.closed_days(df, market, now) if market != "crypto" else df.iloc[:-1]
+        res["sr"] = mc.sr_pack(closed, res.get("price"), lambda x: rt.tick_round(market, x))
+    except Exception:
+        res["sr"] = None
 
 
 # ---------- 한눈에 보기: 5가지 축 (0~100) ----------

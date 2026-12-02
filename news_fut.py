@@ -4,6 +4,8 @@
   (야후 파이낸스, 거래소 기준 약 10분 늦은 값)
 - 15분마다: 앱 보유 종목 + 최근 3일 알림 종목의 뉴스 제목 (구글 뉴스 검색 RSS) → news 표
   (새로 요청된 종목은 다음 실행 때 바로). 기사 본문은 받지 않고 제목 · 언론사 · 시각 · 링크만.
+- 2026-12-02: 기사마다 호재 · 악재 표시(제목 낱말 규칙), 종목별 '오늘의 이슈'(6시간마다 · news.issues),
+  시장 한 줄 뉴스(20분마다 · kv 'headline'), 코스피200 야간선물(네이버 증권 · 못 받으면 EWY로 대신)
 
 공개 실행 기록에는 종목 이름 · 코드를 남기지 않고 개수만 남겨요.
 """
@@ -16,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote, urlparse
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -28,6 +31,7 @@ NEWS_MAX = 150                     # 한 번에 뉴스를 받을 종목 수
 NEWS_KEEP = 6                      # 종목당 보관하는 기사 수
 BREAK_MIN = 60                     # 이 시간(분) 안의 기사는 '속보'
 UA = {"User-Agent": "Mozilla/5.0 (tajeom-note news)"}
+KST = ZoneInfo("Asia/Seoul")
 # 네이버 뉴스 검색 (NAVER API HUB). 비밀값 두 개가 있으면 구글 뉴스 대신 이것만 씀 — 결과를 순서·내용 그대로 보여 주고 출처·원문 링크를 붙임
 NAVER_ID = ab._clean(os.environ.get("NAVER_API_KEY_ID"))
 NAVER_KEY = ab._clean(os.environ.get("NAVER_API_KEY"))
@@ -122,7 +126,7 @@ def parse_rss(text, now):
         seen.add(key)
         age = now - at
         brk = age <= timedelta(minutes=BREAK_MIN) or ("속보" in title[:12] and age <= timedelta(hours=6))
-        out.append({"t": title, "s": src[:40], "u": link[:600], "at": at.isoformat(), "brk": brk})
+        out.append({"t": title, "s": src[:40], "u": link[:600], "at": at.isoformat(), "brk": brk, "k": news_tone(title)})
         if len(out) >= 12:
             break
     out.sort(key=lambda x: x["at"], reverse=True)
@@ -189,7 +193,8 @@ def parse_naver(data, now):
             continue
         age = now - at
         brk = age <= timedelta(minutes=BREAK_MIN) or ("속보" in title[:12] and age <= timedelta(hours=6))
-        out.append({"t": title[:200], "s": _host(orig or link)[:40], "u": link[:600], "at": at.isoformat(), "brk": brk, "p": "naver"})
+        out.append({"t": title[:200], "s": _host(orig or link)[:40], "u": link[:600], "at": at.isoformat(), "brk": brk, "p": "naver",
+                    "k": news_tone(title, html.unescape(re.sub(r"<[^>]+>", "", it.get("description") or "")))})
         if len(out) >= NEWS_KEEP:
             break
     return out
@@ -612,6 +617,36 @@ KEYS = re.compile(r"(실적|영업이익|영업익|매출|순이익|어닝|가�
                   r"earnings|guidance|upgrade|downgrade|acquir|merger|deal|contract|approv|lawsuit|recall|record|forecast)", re.I)
 TAGS = re.compile(r"^\s*(\[[^\]]{0,14}\]|【[^】]{0,14}】|\([^)]{0,8}\))\s*")
 
+# ---------- 호재 · 악재 (제목 낱말 규칙 · 참고용) ----------
+GOOD_P = re.compile(r"(흑자\s?전환|적자\s?(축소|탈출|개선)|우려\s?(해소|완화)|규제\s?(완화|해제)|소송\s?(승소|기각)|무죄|제재\s?(해제|면제)|"
+                    r"관세\s?(인하|면제|유예|철회)|불확실성\s?해소|목표\s?주?가\s?(상향|올)|투자의견\s?상향|신용등급\s?상향)")
+BAD_P = re.compile(r"(흑자\s?(축소|감소)|적자\s?(전환|확대|지속)|(영업)?이익\s?(감소|급감|반토막)|매출\s?(감소|급감)|수주\s?(취소|해지)|"
+                   r"계약\s?(해지|취소|파기)|목표\s?주?가\s?(하향|낮)|투자의견\s?하향|신용등급\s?하향|기대\s?(이하|하회)|컨센서스\s?하회|"
+                   r"(출시|발표|상장|계약|인수|승인|허가)\s?(연기|지연|무산|불발|실패|좌초|반려))")
+GOOD_W = re.compile(r"(수주|공급\s?계약|계약\s?체결|흑자|사상\s?최대|역대\s?최대|최대\s?실적|호실적|실적\s?개선|어닝\s?서프라이즈|깜짝\s?실적|"
+                    r"상회|매수\s?의견|신고가|급등|강세|상한가|승인|허가|인수|투자\s?유치|자사주\s?(매입|소각)|배당\s?(확대|증가|인상)|특허|"
+                    r"파트너십|협약|MOU|출시|증설|수혜|반등|돌파|턴어라운드|선정|독점|기대감|호재|훈풍|순매수|"
+                    r"\bbeats?\b|upgrade|record high|surge|soar|jump|rall(y|ies)|approv)", re.I)
+BAD_W = re.compile(r"(적자|손실|매도\s?의견|급락|약세|하한가|신저가|리콜|소송|제재|압수수색|횡령|배임|유상\s?증자|감자|상장\s?폐지|"
+                   r"거래\s?정지|관리\s?종목|불성실|파업|화재|철회|쇼크|부진|급감|우려|경고|악재|폭락|하회|순매도|"
+                   r"\bmiss(es|ed)?\b|downgrade|plunge|tumble|slump|lawsuit|probe|recall|sell-?off)", re.I)
+WEAK_G = re.compile(r"(상승|오름|올라|↑|▲)")
+WEAK_B = re.compile(r"(하락|내림|내려|↓|▼|감소|연기|지연|조사|규제)")
+
+
+def news_tone(title, desc=""):
+    """기사 제목(+요약) → 'good'(호재) · 'bad'(악재) · None — 낱말 규칙이라 틀릴 수 있어요"""
+    t, d = title or "", desc or ""
+    sc = 0.0
+    for txt, w in ((t, 2.0), (d, 0.7)):
+        if not txt:
+            continue
+        sc += w * 1.5 * (len(GOOD_P.findall(txt)) - len(BAD_P.findall(txt)))
+        x = BAD_P.sub(" ", GOOD_P.sub(" ", txt))
+        sc += w * (len(GOOD_W.findall(x)) - len(BAD_W.findall(x)))
+        sc += w * 0.5 * (len(WEAK_G.findall(x)) - len(WEAK_B.findall(x)))
+    return "good" if sc >= 1.0 else ("bad" if sc <= -1.0 else None)
+
 
 def _plain(t):
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", t or ""))).strip()
@@ -756,7 +791,8 @@ def digest_msg(rt, label, name, top):
     for take, lead in ((2, True), (2, False), (1, True), (1, False)):
         lines = [head]
         for i, (_, a, n) in enumerate(top[:take]):
-            lines.append(f"{nums[i]} {_short(a['t'], [name])}" + (f" ({n}곳)" if n >= 2 else ""))
+            tn = {"good": "[호재] ", "bad": "[악재] "}.get(news_tone(a["t"], a.get("d")), "")
+            lines.append(f"{nums[i]} {tn}{_short(a['t'], [name])}" + (f" ({n}곳)" if n >= 2 else ""))
             if i == 0 and lead:
                 lines.append("")                        # 자리
         if lead:
@@ -863,6 +899,220 @@ def digest_job(rt, book, now):
     return f"뉴스 요약 카톡 {sent}종목"
 
 
+# ---------- 종목별 '오늘의 이슈' (호재 · 악재) — 6시간마다 ----------
+
+ISSUE_EVERY = timedelta(hours=6)
+ISSUE_MAX = 120                   # 한 번에 확인할 종목 수
+ISSUE_KEEP = 4                    # 종목당 이슈 수
+
+
+def _issue_items(arts, names, nm):
+    out = []
+    for score, a, n in key_news(arts, names)[:ISSUE_KEEP]:
+        out.append({"t": _short(a["t"], [nm] if nm else [], 60), "k": news_tone(a["t"], a.get("d")), "n": int(n),
+                    "u": (a.get("u") or "")[:600], "s": (a.get("s") or "")[:40], "at": a["at"].isoformat(),
+                    "lead": _lead(a.get("d"), 90)})
+    return out
+
+
+def issues_job(rt, book, now):
+    """앱 보유 종목 + 최근 알림 종목: 지난 24시간 기사를 묶어 핵심 이슈 최대 4개 + 호재 · 악재 → news.issues"""
+    flags = book["flags"]
+    if not holdings._old(flags.get("issues"), now, ISSUE_EVERY):
+        return None
+    flags["issues"] = now.isoformat()
+    since30 = (now - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    since3 = (now - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    want = {}
+    for r in holdings._get(f"hold_req?select=yt,market&last_at=gte.{since30}&order=last_at.desc&limit=200"):
+        want.setdefault(r["yt"], r["market"])
+    for a in holdings._get(f"alerts?select=yt,market&created_at=gte.{since3}&yt=not.is.null&order=created_at.desc&limit=300"):
+        want.setdefault(a["yt"], a["market"])
+    pick = list(want.items())[:ISSUE_MAX]
+    if not pick:
+        return ""
+    names = _names(rt, [y for y, _ in pick])
+    since = now - timedelta(hours=24)
+    day = now.astimezone(KST).date().isoformat()
+
+    def one(job):
+        yt, m = job
+        nm, al = names.get(yt, (None, None))
+        if m == "crypto" and not nm:
+            nm = yt.replace("-KRW", "")
+        try:
+            if NAVER_ID and NAVER_KEY:
+                q = naver_query(yt, m, nm or (yt if m == "us" else None), al)
+                arts = wide_naver(q, since, now) if q else []
+            else:
+                q, lang = query_for(yt, m, nm or (yt if m == "us" else None), al)
+                arts = wide_google(q.replace(" when:3d", " when:1d"), lang, since, now) if q else []
+            if not q:
+                return yt, m, None
+            names_ = [w for w in {q, nm, (nm or "").split()[0] if nm else None, yt.split(".")[0] if m == "us" else None} if w]
+            return yt, m, _issue_items(arts, names_, nm or q)
+        except Exception:
+            return yt, m, None
+
+    rows, fail = [], 0
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for yt, m, items in ex.map(one, pick):
+            if items is None:
+                fail += 1
+                continue
+            rows.append({"yt": yt, "market": m, "updated_at": now.isoformat(),
+                         "issues": {"day": day, "at": now.isoformat(), "items": items,
+                                    "good": sum(1 for x in items if x["k"] == "good"), "bad": sum(1 for x in items if x["k"] == "bad")}})
+    if rows:
+        holdings._upsert("news", rows, "yt")
+    return f"오늘의 이슈 {len(rows)}종목" + (f" (실패 {fail})" if fail else "")
+
+
+# ---------- 시장 한 줄 뉴스 — 20분마다 kv 'headline' ----------
+
+HEAD_EVERY = timedelta(minutes=20)
+HEAD_Q = [("미장", "뉴욕증시", ["뉴욕증시", "뉴욕 증시", "나스닥", "S&P", "다우"]),
+          ("국장", "코스피", ["코스피", "코스닥", "국내 증시"]),
+          ("환율", "원달러 환율", ["환율", "원·달러", "원달러", "달러"]),
+          ("반도체", "반도체 주가", ["반도체", "엔비디아", "하이닉스", "삼성전자"]),
+          ("코인", "비트코인", ["비트코인", "가상자산", "암호화폐", "코인"])]
+
+
+def headline_job(rt, book, now):
+    flags = book["flags"]
+    if not holdings._old(flags.get("headline"), now, HEAD_EVERY):
+        return None
+    flags["headline"] = now.isoformat()
+    since = now - timedelta(hours=12)
+
+    def one(job):
+        tag, q, names = job
+        try:
+            arts = wide_naver(q, since, now) if (NAVER_ID and NAVER_KEY) else wide_google(q + " when:1d", "ko", since, now)
+            return tag, key_news(arts, names)[:2]
+        except Exception:
+            return tag, []
+
+    items = []
+    with ThreadPoolExecutor(max_workers=5) as ex:
+        for tag, top in ex.map(one, HEAD_Q):
+            for i, (score, a, n) in enumerate(top):
+                items.append({"tag": tag, "t": _short(a["t"], [], 48), "k": None if tag == "환율" else news_tone(a["t"], a.get("d")), "n": int(n),
+                              "u": (a.get("u") or "")[:600], "s": (a.get("s") or "")[:40], "at": a["at"].isoformat(),
+                              "lead": _lead(a.get("d"), 90), "sc": score - i * 0.8})
+    if not items:
+        return "한 줄 뉴스 0개"
+    items.sort(key=lambda x: -x["sc"])
+    first = {}
+    for x in items:                                   # 분류마다 하나씩 먼저, 그다음 점수 순
+        first.setdefault(x["tag"], x)
+    pick = list(first.values()) + [x for x in items if x not in first.values()]
+    for x in pick:
+        x.pop("sc", None)
+    ab.put_kv("headline", {"at": now.isoformat(), "items": pick[:7]})
+    return f"한 줄 뉴스 {len(pick[:7])}개"
+
+
+# ---------- 코스피200 야간선물 (네이버 증권) ----------
+
+K200_SRC = [
+    ("polling", "https://polling.finance.naver.com/api/realtime/domestic/index/FUT"),
+    ("mobile", "https://m.stock.naver.com/api/index/FUT/basic"),
+    ("pc", "https://finance.naver.com/sise/sise_index.naver?code=FUT"),
+]
+
+
+def _find_quote(js):
+    """JSON 어디에 있든 closePrice 가 있는 묶음 찾기"""
+    if isinstance(js, dict):
+        if any(k in js for k in ("closePrice", "closePriceRaw", "nowVal", "nv")):
+            return js
+        for v in js.values():
+            x = _find_quote(v)
+            if x:
+                return x
+    elif isinstance(js, list):
+        for v in js:
+            x = _find_quote(v)
+            if x:
+                return x
+    return None
+
+
+def _k200_parse(kind, r):
+    if kind == "pc":
+        h = r.content.decode("euc-kr", "replace")
+        now_v = re.search(r'id="now_value"[^>]*>\s*([\d,\.]+)', h)
+        chg = re.search(r'id="change_value_and_rate"[^>]*>\s*<span>\s*([\d,\.]+)\s*</span>\s*([+\-]?[\d\.]+)%', h)
+        tm = re.search(r'id="time"[^>]*>\s*([\d\.]+\s+[\d:]+)', h)
+        if not now_v:
+            return None, []
+        last = float(now_v.group(1).replace(",", ""))
+        pct = float(chg.group(2)) if chg else None
+        asof = None
+        if tm:
+            try:
+                asof = datetime.strptime(tm.group(1).strip(), "%Y.%m.%d %H:%M").replace(tzinfo=KST).astimezone(timezone.utc).isoformat()
+            except ValueError:
+                asof = None
+        return {"last": last, "pct": pct, "asof": asof, "status": None}, ["now_value"]
+    js = r.json()
+    q = _find_quote(js)
+    keys = sorted(list(q.keys()))[:20] if isinstance(q, dict) else (sorted(list(js.keys()))[:20] if isinstance(js, dict) else [])
+    if not q:
+        return None, keys
+    num = lambda k: (float(str(q[k]).replace(",", "")) if q.get(k) not in (None, "") and re.fullmatch(r"[+\-]?[\d,\.]+", str(q[k])) else None)
+    last = num("closePrice") or num("nv")
+    if last and last > 100000:                      # Raw 값(소수점 없음)이면 100으로 나눔
+        last = last / 100
+    pct = num("fluctuationsRatio") or num("cr")
+    sign = str(q.get("compareToPreviousPrice", {}).get("code") if isinstance(q.get("compareToPreviousPrice"), dict) else "")
+    if pct is not None and sign in ("5", "4") and pct > 0:
+        pct = -pct
+    asof = None
+    for k in ("localTradedAt", "tradedAt", "localTradedTime"):
+        if q.get(k):
+            try:
+                t = datetime.fromisoformat(str(q[k]).replace("Z", "+00:00"))
+                asof = (t if t.tzinfo else t.replace(tzinfo=KST)).astimezone(timezone.utc).isoformat()
+                break
+            except ValueError:
+                pass
+    return ({"last": last, "pct": pct, "asof": asof, "status": q.get("marketStatus")} if last else None), keys
+
+
+def k200_night(book, now):
+    """→ 선물 항목 하나 (못 받으면 None) · 어떤 곳에서 받았는지는 kv 'fut_probe' 에 (값 없이 상태만)"""
+    probe, got = [], None
+    for kind, url in K200_SRC:
+        try:
+            r = requests.get(url, headers={**UA, "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
+                                           "Referer": "https://finance.naver.com/"}, timeout=8)
+            q, keys = _k200_parse(kind, r) if r.status_code == 200 else (None, [])
+            probe.append({"src": kind, "code": r.status_code, "ok": bool(q), "keys": keys, "asof": (q or {}).get("asof"), "st": (q or {}).get("status")})
+            if q and got is None:
+                got = {**q, "src": kind}
+                break
+        except Exception as e:
+            probe.append({"src": kind, "err": type(e).__name__})
+    try:
+        ab.put_kv("fut_probe", {"at": now.isoformat(), "tries": probe})
+    except Exception:
+        pass
+    if not got or got.get("pct") is None:
+        return None
+    last, pct = got["last"], got["pct"]
+    prev = last / (1 + pct / 100) if pct > -100 else last
+    sp = book["flags"].setdefault("k200_spark", [])
+    if not sp or sp[-1][1] != last:
+        sp.append([now.isoformat(), last])
+    cut = (now - timedelta(hours=12)).isoformat()
+    book["flags"]["k200_spark"] = [x for x in sp if x[0] >= cut][-48:]
+    return {"key": "K200N", "name": "코스피200 선물", "last": round(last, 2), "chg": round(last - prev, 2), "pct": round(pct, 2),
+            "prev": round(prev, 2), "asof": got.get("asof") or now.isoformat(), "spark": [x[1] for x in book["flags"]["k200_spark"]],
+            "src": got["src"]}
+
+
 def run(rt, book, now):
     """엔진 실행 끝에 호출 → 공개 기록용 짧은 요약 (개수만)"""
     if not ab.enabled():
@@ -879,10 +1129,28 @@ def run(rt, book, now):
         notes.append(f"증권사 보유 반영 실패 ({type(e).__name__})")
     try:
         f = futures(rt, now)
+        try:
+            k = k200_night(book, now)
+        except Exception:
+            k = None
+        if k:
+            f["items"].insert(0, k)
+        else:                                       # 코스피200 선물을 못 받으면 미국에 상장된 한국 ETF(EWY)로 밤 흐름 참고
+            ew = rt.fetch_many(["EWY"], "10d", "1d").get("EWY")
+            ei = rt.fetch_many(["EWY"], "2d", "15m").get("EWY")
+            x = _fut_item("EWY", "한국 ETF (EWY · 미국 상장)", ew, ei)
+            if x:
+                f["items"].append(x)
         ab.put_kv("futures", f)
-        notes.append(f"선물 {len(f['items'])}개")
+        notes.append(f"선물 {len(f['items'])}개" + (" (코스피200 포함)" if k else ""))
     except Exception as e:
         notes.append(f"선물 실패 ({type(e).__name__})")
+    try:
+        hl = headline_job(rt, book, now)
+        if hl:
+            notes.append(hl)
+    except Exception as e:
+        notes.append(f"한 줄 뉴스 실패 ({type(e).__name__})")
     try:
         mv = movers_job(rt, book, now)
         if mv is not None:
@@ -914,4 +1182,11 @@ def run(rt, book, now):
             notes.append(f"{n} {time.time() - t0:.0f}초")
     except Exception as e:
         notes.append(f"뉴스 실패 ({type(e).__name__})")
+    try:
+        t0 = time.time()
+        iss = issues_job(rt, book, now)
+        if iss:
+            notes.append(f"{iss} {time.time() - t0:.0f}초")
+    except Exception as e:
+        notes.append(f"오늘의 이슈 실패 ({type(e).__name__})")
     return (" · " + " · ".join(notes)) if notes else ""

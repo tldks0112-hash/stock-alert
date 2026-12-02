@@ -468,3 +468,90 @@ def lev_line(L, info):
         return f"⚡ 레버리지 {abs(L)}배{' 인버스' if L < 0 else ''} · 분할 최대 {LEV_SPLIT_MAX}번"
     return (f"⚡ {abs(L)}배{' 인버스' if L < 0 else ''} · 하루 ±{info['sd']:.1f}% · 최악 {info['worst']:.0f}%"
             f" · 분할 최대 {LEV_SPLIT_MAX}번")
+
+
+# ---------- 6. 지지선 · 저항선 + 먼저 닿을 확률 (2026-12-02) ----------
+
+def sr_levels(closed, price, k=2, look=180, win=4):
+    """스윙 고점·저점(앞뒤 win일보다 높은/낮은 날)을 가까운 것끼리 묶어 → 지금가 위 저항 k개 · 아래 지지 k개 (가까운 순)
+    각 {p: 가격, n: 그 근처에서 꺾인 횟수, d: 지금가 대비 %}"""
+    if closed is None or not price or price <= 0:
+        return None
+    d = closed.dropna(subset=["High", "Low", "Close"]).iloc[-look:]
+    if len(d) < 30:
+        return None
+    H, L = d["High"].to_numpy(float), d["Low"].to_numpy(float)
+    rng = float(np.nanmean(H[-20:] - L[-20:])) / price
+    band = min(max(rng * 0.8, 0.012), 0.04)           # 이 정도 차이 안의 꼭짓점은 같은 선으로 봄
+    piv = []
+    for i in range(win, len(d) - win):
+        if H[i] >= H[i - win:i + win + 1].max():
+            piv.append((float(H[i]), i))
+        if L[i] <= L[i - win:i + win + 1].min():
+            piv.append((float(L[i]), i))
+    piv += [(float(H.max()), int(H.argmax())), (float(L.min()), int(L.argmin()))]
+    piv.sort()
+    cl = []
+    for p, i in piv:
+        if cl and abs(p / cl[-1]["p"] - 1) <= band:
+            c = cl[-1]
+            c["p"] = (c["p"] * c["n"] + p) / (c["n"] + 1)
+            c["n"] += 1
+            c["last"] = max(c["last"], i)
+        else:
+            cl.append({"p": p, "n": 1, "last": i})
+    out = lambda c: {"p": float(c["p"]), "n": int(c["n"]), "d": round((c["p"] / price - 1) * 100, 1)}
+    res = sorted([c for c in cl if c["p"] > price * 1.003], key=lambda c: c["p"])[:k]
+    sup = sorted([c for c in cl if c["p"] < price * 0.997], key=lambda c: -c["p"])[:k]
+    return {"res": [out(c) for c in res], "sup": [out(c) for c in sup]}
+
+
+def touch_prob(closed, up_pct, dn_pct, horizon=20, look=750):
+    """이 종목 지난 약 3년: 어느 날 샀다면 horizon 거래일 안에 +up_pct% 와 -dn_pct% 중 어디에 먼저 닿았는지 비율
+    (같은 날 둘 다 닿으면 아래로 셈) → {up, dn, none, n, h} (%)"""
+    if closed is None or up_pct <= 0 or dn_pct <= 0:
+        return None
+    d = closed.dropna(subset=["High", "Low", "Close"]).iloc[-(look + horizon):]
+    C, H, L = d["Close"].to_numpy(float), d["High"].to_numpy(float), d["Low"].to_numpy(float)
+    n = len(C) - horizon
+    if n < 120:
+        return None
+    up = dn = none = 0
+    for t in range(n):
+        u, v = C[t] * (1 + up_pct / 100), C[t] * (1 - dn_pct / 100)
+        hu = np.nonzero(H[t + 1:t + 1 + horizon] >= u)[0]
+        hd = np.nonzero(L[t + 1:t + 1 + horizon] <= v)[0]
+        iu = hu[0] if len(hu) else horizon + 1
+        idn = hd[0] if len(hd) else horizon + 1
+        if iu > horizon and idn > horizon:
+            none += 1
+        elif idn <= iu:
+            dn += 1
+        else:
+            up += 1
+    return {"up": round(up / n * 100), "dn": round(dn / n * 100), "none": round(none / n * 100), "n": int(n), "h": horizon}
+
+
+def sr_pack(closed, price, round_fn=None):
+    """차트 · 보유 카드용: 지지선 · 저항선 + 가장 가까운 저항선과 지지선 중 먼저 닿을 확률"""
+    try:
+        sr = sr_levels(closed, price)
+    except Exception:
+        sr = None
+    if not sr:
+        return None
+    rf = round_fn or (lambda x: round(x, 4))
+    for side in ("res", "sup"):
+        for x in sr[side]:
+            x["p"] = float(rf(x["p"]))
+    if sr["res"] and sr["sup"]:                      # 너무 가까운 선(하루 흔들림 안)은 건너뛰고 확률 계산
+        try:
+            d = closed.dropna(subset=["High", "Low"]).iloc[-20:]
+            mind = max(1.5, float(((d["High"] - d["Low"]) / d["Close"]).mean() * 100)) if len(d) else 1.5
+            ri = next((i for i, x in enumerate(sr["res"]) if x["d"] >= mind), len(sr["res"]) - 1)
+            si = next((i for i, x in enumerate(sr["sup"]) if -x["d"] >= mind), len(sr["sup"]) - 1)
+            pr = touch_prob(closed, sr["res"][ri]["d"], -sr["sup"][si]["d"])
+            sr["prob"] = {**pr, "ri": ri, "si": si} if pr else None
+        except Exception:
+            sr["prob"] = None
+    return sr

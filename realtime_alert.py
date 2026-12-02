@@ -1201,8 +1201,8 @@ def _pack(c, cap):
     return [[int(ts.timestamp()), float(f"{float(v):.6g}")] for ts, v in c.items()]
 
 
-def chart_series(market, d, h, m):
-    """타점 상세 차트: 분(마지막 거래일 1분봉) · 시(최근 10거래일 1시간봉) · 일(1년) · 월(2년)"""
+def chart_series(market, d, h, m, now=None):
+    """타점 상세 차트: 분(마지막 거래일 1분봉) · 시(최근 10거래일 1시간봉) · 일(1년) · 월(2년) + 지지선 · 저항선"""
     out = {}
     if m is not None and len(m):
         c = m["Close"].dropna()
@@ -1224,6 +1224,14 @@ def chart_series(market, d, h, m):
         except (ValueError, TypeError):
             mo = c.resample("M").last()
         out["mo"] = _pack(mo.iloc[-24:], 24)
+        try:
+            closed = d.iloc[:-1] if market == "crypto" or now is None else closed_days(d, market, now)
+            price = float(m["Close"].dropna().iloc[-1]) if m is not None and len(m["Close"].dropna()) else float(c.iloc[-1])
+            sr = mc.sr_pack(closed, price, lambda x: tick_round(market, x))
+            if sr:
+                out["sr"] = sr
+        except Exception:
+            pass
     return out
 
 
@@ -1236,7 +1244,7 @@ def store_charts(market, tickers, daily, hourly, minute, now, alerts):
     for t in tickers:
         if t not in want:
             continue
-        data = chart_series(market, daily.get(t), hourly.get(t), minute.get(t))
+        data = chart_series(market, daily.get(t), hourly.get(t), minute.get(t), now)
         if data:
             rows.append({"yt": t, "market": market, "data": data, "updated_at": now.isoformat()})
     app_bridge.upsert("charts", rows, "yt")
