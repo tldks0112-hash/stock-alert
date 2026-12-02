@@ -835,3 +835,54 @@ details.indsum > summary > span:first-child { display: flex; flex-direction: col
 .big3 strong.red { color: var(--red-ink); } .big3 strong.blue { color: var(--blue-ink); }
 .big3 em { font-style: normal; font-size: 11px; color: var(--mut); }
 .rtab td.red { color: var(--red-ink); font-weight: 700; } .rtab td.blue { color: var(--blue-ink); font-weight: 700; }
+/* 2026-12-02: 지지선 · 저항선 · 먼저 닿을 확률 · 오늘의 이슈 · 지금 핵심 */
+.srl { stroke-width: 1.2; stroke-dasharray: 5 4; fill: none; opacity: .9; }
+.srl.res { stroke: #8B5CF6; } .srl.sup { stroke: #10B981; } .srl.far { opacity: .45; }
+.srt { font-size: 9.5px; font-weight: 700; paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
+.srt.res { fill: #7C3AED; } .srt.sup { fill: #059669; }
+html[data-theme="dark"] .srt.res { fill: #C4B5FD; } html[data-theme="dark"] .srt.sup { fill: #6EE7B7; }
+.srspark { position: relative; }
+.srspark svg { height: 96px; }
+.srspark .edge { position: absolute; left: 4px; font-style: normal; font-size: 10.5px; color: var(--mut); background: var(--card); padding: 0 4px; border-radius: 4px; }
+.srspark .edge.top { top: 0; } .srspark .edge.bot { bottom: 18px; }
+.srleg span.res i { background: transparent; border-top: 2px dashed #8B5CF6; height: 0; }
+.srleg span.sup i { background: transparent; border-top: 2px dashed #10B981; height: 0; }
+.srleg small { color: var(--mut); font-weight: 400; }
+.srprob { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border-radius: 12px; background: var(--bg); margin-top: 6px; }
+.srp-h span { font-size: 13px; font-weight: 600; color: var(--sub); }
+.srp-h small { font-weight: 400; color: var(--mut); font-size: 11.5px; margin-left: 4px; }
+.srbar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--chip); }
+.srbar i { display: block; height: 100%; }
+.srbar i.up { background: var(--red-ink); } .srbar i.dn { background: var(--blue-ink); } .srbar i.nn { background: var(--faint); opacity: .5; }
+.srp-l { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; flex-wrap: wrap; }
+.srp-l .red { color: var(--red-ink); } .srp-l .blue { color: var(--blue-ink); }
+.srout { margin: 4px 0 0; }
+.tn { font-style: normal; display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; margin-right: 5px; background: var(--chip); color: var(--sub); vertical-align: 1px; }
+.tn.good { background: rgba(240, 68, 82, .12); color: var(--red-ink); }
+.tn.bad { background: rgba(49, 130, 246, .12); color: var(--blue-ink); }
+.issues { display: flex; flex-direction: column; }
+.iss { display: grid; grid-template-columns: auto 1fr; column-gap: 2px; row-gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--chip); color: var(--ink); text-decoration: none; font-size: 13.5px; line-height: 1.45; }
+.iss:last-child { border-bottom: 0; }
+.iss .it small { display: block; font-size: 12px; color: var(--sub); margin-top: 2px; }
+.iss .im { grid-column: 2; font-size: 11.5px; color: var(--mut); }
+.issuecard .isrow { padding: 6px 0 2px; border-bottom: 1px solid var(--line); }
+.issuecard .isrow:last-of-type { border-bottom: 0; }
+.issuecard .isrow > b { font-size: 14px; }
+details.issuecard > summary > span:first-child { display: flex; flex-direction: column; gap: 3px; }
+.hcore .hfut { display: flex; gap: 8px; overflow-x: auto; margin: 4px 0 8px; }
+.hcore .hfut span { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 10px; background: var(--bg); min-width: 92px; }
+.hcore .hfut small { font-size: 11px; color: var(--mut); }
+.hcore .hfut b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.hcore .hfut i { font-style: normal; font-size: 12px; font-weight: 700; }
+.hcore .hfut i.red { color: var(--red-ink); } .hcore .hfut i.blue { color: var(--blue-ink); }
+.hlines { display: flex; flex-direction: column; }
+.hl { display: flex; align-items: center; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--chip); color: var(--ink); text-decoration: none; font-size: 13.5px; min-width: 0; }
+.hl:last-child { border-bottom: 0; }
+.hl span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl em { flex: none; font-style: normal; font-size: 11px; color: var(--mut); }
+.htag { flex: none; font-style: normal; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 5px; background: var(--chip); color: var(--sub); }
+.hl .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.hl .dot.good { background: var(--red-ink); } .hl .dot.bad { background: var(--blue-ink); }
+.futbar .fi b { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.linkish { border: 0; background: transparent; color: var(--sub); font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px 0 0; cursor: pointer; text-align: left; }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .srt.res { fill: #C4B5FD; } html:not([data-theme="light"]) .srt.sup { fill: #6EE7B7; } }
