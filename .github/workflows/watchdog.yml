@@ -3,7 +3,12 @@ name: 엔진 멈춤 경보
 on:
   schedule:
     - cron: "19,49 * * * *"     # 30분마다 (엔진과 따로 돌아요)
-  workflow_dispatch:             # 지금 바로 한 번 확인해 보기
+  workflow_dispatch:             # 지금 바로 한 번 확인해 보기 (서버 예비 타이머도 이걸로 불러요)
+    inputs:
+      test:
+        description: "시험 카톡 보내기"
+        type: boolean
+        default: true
 
 concurrency:
   group: watchdog
@@ -35,7 +40,7 @@ jobs:
           NEW_REFRESH_TOKEN_FILE: ${{ runner.temp }}/new_refresh_token
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-          WD_TEST: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}   # 손으로 돌리면 시험 카톡 한 번
+          WD_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && '1' || '0' }}   # 손으로 돌리면 시험 카톡 한 번 (서버 예비 타이머는 안 보냄)
         run: python watchdog.py
 
       - name: 토큰 저장
