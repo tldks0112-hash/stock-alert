@@ -12,6 +12,7 @@
 import html
 import os
 import re
+import threading
 import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -200,11 +201,75 @@ def parse_naver(data, now):
     return out
 
 
+_NV_LOCK = threading.Lock()
+_NV_LAST = [0.0]
+NV_GAP = 0.15                     # 네이버 검색은 초당 호출 수 제한이 있어서 호출 사이를 조금 띄워요
+
+
+def naver_get(params):
+    """네이버 뉴스 검색 (여러 스레드가 같이 불러도 간격을 지키고, 막히거나 잠깐 오류면 한 번만 다시)"""
+    for k in range(2):
+        with _NV_LOCK:
+            wait = _NV_LAST[0] + NV_GAP - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            _NV_LAST[0] = time.monotonic()
+        try:
+            r = requests.get(NAVER_URL, params=params, timeout=12,
+                             headers={"X-NCP-APIGW-API-KEY-ID": NAVER_ID, "X-NCP-APIGW-API-KEY": NAVER_KEY})
+        except requests.RequestException:
+            if k:
+                raise
+            time.sleep(1.0)
+            continue
+        if r.status_code in (429, 500, 502, 503, 504) and not k:
+            time.sleep(1.2)
+            continue
+        r.raise_for_status()
+        return r.json()
+
+
 def nnews(q, now):
-    r = requests.get(NAVER_URL, params={"query": q, "display": 10, "sort": "date"}, timeout=12,
-                     headers={"X-NCP-APIGW-API-KEY-ID": NAVER_ID, "X-NCP-APIGW-API-KEY": NAVER_KEY})
-    r.raise_for_status()
-    return parse_naver(r.json(), now)
+    return parse_naver(naver_get({"query": q, "display": 10, "sort": "date"}), now)
+
+
+# ETF는 이름으로 검색하면 기사가 거의 없어서, 따라가는 분야의 뉴스로 대신 채워요 (앱에 'OO 분야 뉴스'라고 표시)
+THEME_Q = {
+    "반도체": ("반도체", ["반도체", "필라델피아 반도체", "엔비디아", "하이닉스", "삼성전자", "TSMC"]),
+    "금": ("국제 금값", ["금값", "금 가격", "국제 금", "금 시세", "금광", "온스"]),
+    "은": ("국제 은값", ["은값", "은 가격", "은 시세"]),
+    "나스닥": ("나스닥", ["나스닥", "뉴욕증시", "기술주"]),
+    "S&P500": ("뉴욕증시 S&P500", ["S&P", "S&P500", "뉴욕증시"]),
+    "기술주": ("미국 기술주", ["기술주", "빅테크", "나스닥"]),
+    "러셀2000": ("러셀2000 중소형주", ["러셀", "중소형주"]),
+    "바이오": ("미국 바이오주", ["바이오", "제약"]),
+    "금융": ("미국 은행주", ["은행", "금융주"]),
+    "미국 국채": ("미국 국채 금리", ["국채", "금리"]),
+    "원유": ("국제 유가", ["유가", "원유", "WTI"]),
+    "코스피": ("코스피", ["코스피", "국내 증시"]),
+    "코스닥": ("코스닥", ["코스닥"]),
+    "비트코인": ("비트코인", ["비트코인", "가상자산"]),
+}
+THEME_OF = {
+    **dict.fromkeys(["SOXX", "SOXL", "SOXS", "SMH", "USD", "SOXQ", "091160.KS", "396500.KS"], "반도체"),
+    **dict.fromkeys(["GLD", "IAU", "GLDM", "GDX", "GDXJ", "GDXU", "GDXD", "NUGT", "DUST", "UGL", "132030.KS", "411060.KS"], "금"),
+    **dict.fromkeys(["SLV", "AGQ", "SIL", "ZSL"], "은"),
+    **dict.fromkeys(["QQQ", "QQQM", "TQQQ", "SQQQ", "QLD", "PSQ", "133690.KS", "379810.KS", "409820.KS"], "나스닥"),
+    **dict.fromkeys(["SPY", "VOO", "IVV", "SPLG", "UPRO", "SPXL", "SPXU", "SPXS", "SSO", "SH", "360750.KS", "379800.KS"], "S&P500"),
+    **dict.fromkeys(["XLK", "VGT", "TECL", "TECS", "FNGU", "FNGD"], "기술주"),
+    **dict.fromkeys(["IWM", "TNA", "TZA"], "러셀2000"),
+    **dict.fromkeys(["XBI", "IBB", "LABU", "LABD"], "바이오"),
+    **dict.fromkeys(["XLF", "FAS", "FAZ", "KRE"], "금융"),
+    **dict.fromkeys(["TLT", "TMF", "TMV", "IEF", "SHY", "TBT"], "미국 국채"),
+    **dict.fromkeys(["USO", "UCO", "SCO", "XLE", "ERX"], "원유"),
+    **dict.fromkeys(["069500.KS", "102110.KS", "122630.KS", "252670.KS", "114800.KS", "226490.KS"], "코스피"),
+    **dict.fromkeys(["229200.KS", "233740.KS", "251340.KS"], "코스닥"),
+    **dict.fromkeys(["IBIT", "FBTC", "BITO", "BITX", "BITI"], "비트코인"),
+}
+
+
+def theme_of(yt):
+    return THEME_OF.get(yt)
 
 
 def gnews(q, lang, now):
@@ -262,15 +327,37 @@ def news_job(rt, book, now):
         if q:
             jobs.append((yt, m, q, lang))
 
+    def google_q(yt, m):
+        nm, al = names.get(yt, (None, None))
+        if m == "crypto" and not nm:
+            nm = yt.replace("-KRW", "")
+        return query_for(yt, m, nm or (yt if m == "us" else None), al)
+
     def one(job):
         yt, m, q, lang = job
+        items = None
         try:
-            return yt, m, (nnews(q, now) if lang == "naver" else gnews(q, lang, now))
+            items = nnews(q, now) if lang == "naver" else gnews(q, lang, now)
         except Exception:
-            return yt, m, None
+            if lang == "naver":                      # 네이버가 막히면 구글 뉴스로 대신
+                try:
+                    gq, gl = google_q(yt, m)
+                    items = gnews(gq, gl, now) if gq else None
+                except Exception:
+                    items = None
+        th = theme_of(yt)
+        if th and items is not None and len(items) < 3:   # ETF 이름 기사가 적으면 분야 뉴스로 채움
+            try:
+                tq = THEME_Q[th][0]
+                more = nnews(tq, now) if (NAVER_ID and NAVER_KEY) else gnews(f'"{tq}" when:3d', "ko", now)
+                seen = {x["u"] for x in items}
+                items = items + [{**x, "th": th} for x in more if x["u"] not in seen][:NEWS_KEEP - len(items)]
+            except Exception:
+                pass
+        return yt, m, items
 
     rows, fail = [], 0
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    with ThreadPoolExecutor(max_workers=4) as ex:
         for yt, m, items in ex.map(one, jobs):
             if items is None:
                 fail += 1
@@ -663,13 +750,12 @@ def _when(s):
 def wide_naver(q, since, now):
     """네이버 뉴스: 관련도순 100개 + 최신순 50개를 합쳐 기간 안 기사만 (요약문 포함)"""
     out, seen = [], set()
+    fails = 0
     for sort, n in (("sim", 100), ("date", 50)):
         try:
-            r = requests.get(NAVER_URL, params={"query": q, "display": n, "sort": sort}, timeout=12,
-                             headers={"X-NCP-APIGW-API-KEY-ID": NAVER_ID, "X-NCP-APIGW-API-KEY": NAVER_KEY})
-            r.raise_for_status()
-            items = r.json().get("items") or []
+            items = naver_get({"query": q, "display": n, "sort": sort}).get("items") or []
         except Exception:
+            fails += 1
             continue
         for it in items:
             orig, nlink = (it.get("originallink") or "").strip(), (it.get("link") or "").strip()
@@ -682,6 +768,8 @@ def wide_naver(q, since, now):
                 continue
             seen.add(k)
             out.append({"t": title, "d": _plain(it.get("description")), "s": _host(orig or link), "u": link, "at": at})
+    if fails == 2:                    # 둘 다 실패면 '기사 없음'이 아니라 '못 가져옴'으로 알려서 예전 이슈를 지키게
+        raise RuntimeError("naver failed")
     return out
 
 
@@ -857,7 +945,10 @@ def digest_job(rt, book, now):
         try:
             if NAVER_ID and NAVER_KEY:
                 q = naver_query(yt, m, nm, al)
-                arts = wide_naver(q, since, now) if q else []
+                try:
+                    arts = wide_naver(q, since, now) if q else []
+                except Exception:
+                    arts = []
                 words.add(q or "")
                 if not arts and m == "us":
                     gq, lang = query_for(yt, m, nm, al)
@@ -941,29 +1032,47 @@ def issues_job(rt, book, now):
         nm, al = names.get(yt, (None, None))
         if m == "crypto" and not nm:
             nm = yt.replace("-KRW", "")
+        def fetch(q_naver, q_google, lang):
+            if NAVER_ID and NAVER_KEY and q_naver:
+                try:
+                    return wide_naver(q_naver, since, now)
+                except Exception:
+                    if not q_google:
+                        raise
+            return wide_google(q_google, lang, since, now) if q_google else []
+
         try:
-            if NAVER_ID and NAVER_KEY:
-                q = naver_query(yt, m, nm or (yt if m == "us" else None), al)
-                arts = wide_naver(q, since, now) if q else []
-            else:
-                q, lang = query_for(yt, m, nm or (yt if m == "us" else None), al)
-                arts = wide_google(q.replace(" when:3d", " when:1d"), lang, since, now) if q else []
+            qn = naver_query(yt, m, nm or (yt if m == "us" else None), al) if (NAVER_ID and NAVER_KEY) else None
+            qg, lang = query_for(yt, m, nm or (yt if m == "us" else None), al)
+            qg = qg.replace(" when:3d", " when:1d") if qg else None
+            q = qn or (qg or "").split(" when:")[0].strip('"')
             if not q:
-                return yt, m, None
+                return yt, m, None, None
+            arts = fetch(qn, qg, lang)
             names_ = [w for w in {q, nm, (nm or "").split()[0] if nm else None, yt.split(".")[0] if m == "us" else None} if w]
-            return yt, m, _issue_items(arts, names_, nm or q)
+            items = _issue_items(arts, names_, nm or q)
         except Exception:
-            return yt, m, None
+            items = None
+        th = theme_of(yt)
+        if th and not items:              # ETF: 이름 기사가 없으면(또는 못 가져오면) 분야 이슈로
+            try:
+                tq, tnames = THEME_Q[th]
+                return yt, m, _issue_items(fetch(tq, f'"{tq}" when:1d', "ko"), tnames, None), th
+            except Exception:
+                pass
+        return yt, m, items, None
 
     rows, fail = [], 0
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        for yt, m, items in ex.map(one, pick):
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        for yt, m, items, th in ex.map(one, pick):
             if items is None:
                 fail += 1
                 continue
-            rows.append({"yt": yt, "market": m, "updated_at": now.isoformat(),
-                         "issues": {"day": day, "at": now.isoformat(), "items": items,
-                                    "good": sum(1 for x in items if x["k"] == "good"), "bad": sum(1 for x in items if x["k"] == "bad")}})
+            iss = {"day": day, "at": now.isoformat(), "items": items,
+                   "good": sum(1 for x in items if x["k"] == "good"), "bad": sum(1 for x in items if x["k"] == "bad")}
+            if th:
+                iss["theme"] = th
+            rows.append({"yt": yt, "market": m, "updated_at": now.isoformat(), "issues": iss})
     if rows:
         holdings._upsert("news", rows, "yt")
     return f"오늘의 이슈 {len(rows)}종목" + (f" (실패 {fail})" if fail else "")

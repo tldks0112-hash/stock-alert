@@ -20,6 +20,7 @@ import requests
 
 import app_bridge
 import backtest_check as bt
+import presets_pick
 import realtime_alert as rt
 
 GUARDS = ["시장", "추세", "눌림", "변동성", "실적"]
@@ -210,6 +211,7 @@ def main():
         sys.exit("앱 서버 연결 설정이 없어요")
     started = time.time()
     summary = {"run": RUN, "made": datetime.now(rt.KST).isoformat(), "markets": {}}
+    grids = {}                                  # 매매 기준 자동 고르기용 (반 매도 · 연속 손실 멈춤 없음)
     combos = []
     for k in range(1 << len(GUARDS)):
         combos.append(tuple(g for b, g in enumerate(GUARDS) if k >> b & 1))
@@ -241,6 +243,7 @@ def main():
                             grid.append({"run": RUN, "market": market, "min_score": s, "need": ",".join(need),
                                          "card": card, "half": mode == "half", "pause": pause, **m})
         post_rows("research_grid", grid)
+        grids[market] = [g for g in grid if g["half"] and not g["pause"]]
         sell_stats = {}
         for s in range(4, 11):
             xs = [r for sc, r in sells if sc >= s]
@@ -252,7 +255,32 @@ def main():
             "sell": sell_stats, "configs": len(grid)}
         print(f"[{market}] 종목 {len(tickers)}개 · 후보 {len(cands)}개 · 조합 {len(grid)}개")
     app_bridge.put_kv("research", summary)
+    update_presets(grids)
     print(f"연구 끝: {time.time() - started:.0f}초 · 기록 {RUN}")
+
+
+def update_presets(grids):
+    """연구 결과로 매매 기준 3가지(기본 · 신중하게 · 기회 많이)를 다시 고르고, 오래된 연구 기록은 정리해요.
+    예전 기준이 여전히 조건을 만족하면 그대로 둬서 자주 바뀌지 않아요."""
+    if not grids:
+        print("기준 갱신: 연구 결과가 없어서 그대로 둠")
+        return
+    try:
+        prev = app_bridge.get_kv("presets") or {}
+        new, changed = presets_pick.build(grids, prev, RUN)
+        if not any(p["rules"] for p in new["list"]):
+            print("기준 갱신: 고른 기준이 없어서 그대로 둠")
+            return
+        app_bridge.put_kv("presets", new)
+        print(f"기준 갱신: 바뀐 곳 {len(changed)}개" + (f" ({', '.join(changed)})" if changed else " (모두 그대로)"))
+    except Exception as e:
+        print(f"기준 갱신 실패: {type(e).__name__}")
+        return
+    try:
+        app_bridge.rpc("prune_research", {"p_keep": 2})
+        print("지난 연구 기록 정리: 최근 2번만 남김")
+    except Exception as e:
+        print(f"연구 기록 정리 실패: {type(e).__name__}")
 
 
 if __name__ == "__main__":
