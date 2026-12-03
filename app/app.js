@@ -1043,10 +1043,10 @@
     var H = f && f.head, F = (S.fut && S.fut.items) || (f && f.fut && f.fut.items) || [];
     var hs = H && H.items ? H.items.filter(function (x) { return x && x.t && /^https:\/\//.test(x.u || ''); }) : [];
     if (!hs.length && !F.length) return '';
-    var k = F.filter(function (x) { return x.key === 'K200N'; })[0];
-    var fl = (k ? [k] : []).concat(F.filter(function (x) { return x.key !== 'K200N' && x.key !== 'EWY'; }).slice(0, 2)).concat(k ? [] : F.filter(function (x) { return x.key === 'EWY'; }));
+    var k = F.filter(function (x) { return x.key === 'K200N'; })[0], kOld = k && Date.now() - new Date(k.asof).getTime() > 60 * 60e3;
+    var fl = (k ? [k] : []).concat(F.filter(function (x) { return x.key !== 'K200N' && x.key !== 'EWY'; }).slice(0, 2)).concat(!k || kOld ? F.filter(function (x) { return x.key === 'EWY'; }) : []);
     var fline = fl.length ? '<div class="hfut">' + fl.map(function (x) {
-      return '<span><small>' + esc(x.key === 'K200N' ? (futNight() ? '코스피200 야간' : '코스피200 선물') : FUT_SHORT[x.key] || x.name) + '</small><b>' + futNum(x.last) + '</b><i class="' + tone(x.pct) + '">' + pct(x.pct) + '</i></span>';
+      return '<span><small>' + esc(x.key === 'K200N' ? (kOld ? '코스피200 · ' + hm(x.asof) + ' 마감' : futNight() ? '코스피200 야간' : '코스피200 선물') : FUT_SHORT[x.key] || x.name) + '</small><b>' + futNum(x.last) + '</b><i class="' + tone(x.pct) + '">' + pct(x.pct) + '</i></span>';
     }).join('') + '</div>' : '';
     var show = S.headAll ? hs : hs.slice(0, 4);
     return '<section class="card hcore"><div class="line"><h2>지금 핵심</h2><span class="small">' + (H && H.at ? hm(H.at) + ' 기준' : '') + '</span></div>' + fline +
