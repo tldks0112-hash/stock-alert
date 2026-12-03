@@ -6,6 +6,7 @@
 
 공개 실행 기록에는 상태와 분만 남겨요. 비밀값은 출력하지 않아요.
 """
+import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -82,6 +83,8 @@ def main():
         since = prev.get("since")
         mins = int((now - datetime.fromisoformat(since)).total_seconds() // 60) if since else None
         msg = "✅ 타점노트 엔진이 다시 돌아가요" + (f"\n멈춰 있던 시간: 약 {mins}분" if mins is not None else "")
+    if not msg and os.environ.get("WD_TEST") == "1":     # 손으로 돌리면: 카톡이 잘 오는지 시험 한 번
+        msg = f"✅ 타점노트 경보 카톡 시험\n엔진 상태: {why}\n(손으로 '엔진 멈춤 경보'를 돌려서 보낸 시험 메시지예요)"
     sent, kerr = False, None
     if msg:
         try:
