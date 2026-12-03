@@ -2,6 +2,8 @@ name: 지표 연구
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 1 * * 6"   # 한국 시간 토요일 오전 10:17 — 주 1회 다시 계산하고 매매 기준도 새로 골라요
 
 permissions:
   contents: read
