@@ -29,7 +29,7 @@
   var SCORES = [5, 6, 7, 8];
   var MISS_OF = { '시장': '시장약세', '추세': '추세약세', '눌림': '이미오름', '변동성': '변동큼', '실적': '실적임박' };
   var FALLBACK_PRESETS = [
-    { id: '추천', label: '추천', desc: '과거 백테스트에서 가장 고르게 좋았던 조합이에요.',
+    { id: '추천', label: '기본', desc: '과거 백테스트에서 가장 고르게 좋았던 조합이에요.',
       rules: { kr: { score: 6, need: ['시장', '추세'], card: false }, us: { score: 6, need: ['시장', '추세'], card: false }, crypto: { score: 6, need: ['시장', '추세'], card: false } } },
     { id: '안정', label: '신중하게', desc: '조건을 더 엄격하게 켜서 알림이 드물어요.',
       rules: { kr: { score: 7, need: ['시장', '추세', '눌림', '변동성', '실적'], card: true }, us: { score: 7, need: ['시장', '추세', '눌림', '변동성', '실적'], card: true }, crypto: { score: 7, need: ['시장', '추세', '눌림', '변동성'], card: true } } },
@@ -154,7 +154,7 @@
     return rpc('app_feed', { p_code: code(), p_days: 3 }).then(function (f) {
       S.feed = f; S.error = ''; S.offline = false;
       if (f && f.fut) S.fut = f.fut;
-      if (store.get(K.prefs, null) === null) {                       // 처음 쓰는 사람은 추천 설정으로 시작
+      if (store.get(K.prefs, null) === null) {                       // 처음 쓰는 사람은 '기본' 설정으로 시작
         var ps = findPreset('추천');
         if (ps) { var np = prefs(); np.preset = '추천'; np.rules = clone(ps.rules); store.set(K.prefs, np); }
       }
@@ -259,7 +259,7 @@
   function presetList() { var x = S.feed && S.feed.presets; return (x && x.list && x.list.length) ? x.list : FALLBACK_PRESETS; }
   function findPreset(id) { return presetList().filter(function (x) { return x.id === id; })[0]; }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
-  function baseRules(p) {                  // 직접 설정은 지금 쓰던 조건(없으면 추천)에서 시작
+  function baseRules(p) {                  // 직접 설정은 지금 쓰던 조건(없으면 '기본')에서 시작
     if (p.rules) return clone(p.rules);
     var ps = findPreset('추천');
     return ps ? clone(ps.rules) : { kr: { score: 6, need: [], card: false }, us: { score: 6, need: [], card: false }, crypto: { score: 6, need: [], card: false } };
@@ -450,7 +450,7 @@
     var R = curStats(p), mks = ['kr', 'us', 'crypto'].filter(function (mk) { return p.markets.indexOf(mk) >= 0; });
     var per = R && R.data ? spanText(mks.map(function (mk) { return R.data[mk]; })) : '';
     var head = '<div class="line"><h2 style="font-size:15px">내 설정 예상 성적</h2><span class="small">' + (per ? per + ' ' : '과거 ') + '백테스트</span></div>';
-    var msg = !p.rules ? '아래에서 <b>추천</b>이나 <b>직접 설정</b>을 고르면 수익성과 안정성이 나와요.'
+    var msg = !p.rules ? '아래에서 <b>기본</b>이나 <b>직접 설정</b>을 고르면 수익성과 안정성이 나와요.'
       : !LIVE ? '앱 연결 후 과거 성적이 여기에 나와요.'
       : !mks.length ? '설정에서 국장·미장·코인을 모두 꺼 두었어요.'
       : R.loading ? '계산 중…'
@@ -1025,8 +1025,9 @@
     var xs = iss && iss.items ? iss.items.filter(function (x) { return x && x.t && /^https:\/\//.test(x.u || ''); }) : [];
     if (!xs.length) return '';
     if (n === 1) xs = xs.slice().sort(function (a, b) { return (b.k ? 1 : 0) - (a.k ? 1 : 0); });
-    return '<div class="issues">' + xs.slice(0, n || 4).map(function (x) {
-      return '<a class="iss ' + (x.k || '') + '" href="' + esc(x.u) + '" target="_blank" rel="noopener">' + (toneTag(x.k) || '<i class="tn">이슈</i>') +
+    var th = iss.theme ? '<p class="small isth">ETF라서 ' + esc(iss.theme) + ' 분야 이슈로 보여 줘요.</p>' : '';
+    return '<div class="issues">' + (n === 1 ? '' : th) + xs.slice(0, n || 4).map(function (x) {
+      return '<a class="iss ' + (x.k || '') + '" href="' + esc(x.u) + '" target="_blank" rel="noopener">' + (toneTag(x.k) || '<i class="tn">' + (iss.theme ? '분야' : '이슈') + '</i>') +
         '<span class="it">' + esc(x.t) + (x.lead && n !== 1 ? '<small>' + esc(x.lead) + '</small>' : '') + '</span><span class="im">' + (x.n >= 2 ? x.n + '곳' : esc(x.s || '')) + ' · ' + since(x.at) + '</span></a>';
     }).join('') + '</div>';
   }
@@ -1412,7 +1413,7 @@
     return '<div class="news">' + xs.map(function (x) {
       var fresh = x.brk && Date.now() - new Date(x.at).getTime() < 6 * 3600 * 1000;
       return '<a class="nw" href="' + esc(x.u) + '" target="_blank" rel="noopener"><span class="nt">' + toneTag(x.k) + (fresh ? '<b class="brk">속보</b>' + esc(x.t.replace(/^\s*[\[【(]\s*속보\s*[\]】)]\s*/, '')) : esc(x.t)) + '</span>' +
-        '<span class="nm">' + esc(x.s || '뉴스') + ' · ' + since(x.at) + '</span></a>';
+        '<span class="nm">' + (x.th ? esc(x.th) + ' 분야 · ' : '') + esc(x.s || '뉴스') + ' · ' + since(x.at) + '</span></a>';
     }).join('') + '</div>';
   }
   function loadNews(yt) {
@@ -2167,7 +2168,7 @@
     }).join('') + '<button role="radio" aria-checked="' + (cur === '직접') + '" class="' + (cur === '직접' ? 'on' : '') + '" data-act="preset" data-v="직접">직접 설정</button>';
     var body = '';
     if (!cur) {
-      body = '<p class="info">아직 조건을 고르지 않았어요. 지금은 점검 보통 이상 · 신호 강도 60% 이상 매수 알림을 받아요. <b>추천</b>을 눌러 보세요.</p>';
+      body = '<p class="info">아직 조건을 고르지 않았어요. 지금은 점검 보통 이상 · 신호 강도 60% 이상 매수 알림을 받아요. <b>기본</b>을 눌러 보세요.</p>';
     } else if (cur !== '직접') {
       var ps = findPreset(cur) || { desc: '', rules: p.rules || {} };
       body = '<p class="small" style="margin:0;line-height:1.6;color:var(--sub)">' + esc(ps.desc || '') + '</p>' +
@@ -2198,7 +2199,7 @@
           : marketStat(S.cm, R.data[S.cm])) +
         '<p class="small" style="margin:0">바꿀 때마다 맨 위 <b>내 설정 예상 성적</b>도 같이 바뀌어요.</p>';
     }
-    return '<section class="card"><h2 style="font-size:15px">받을 매수 알림</h2><div class="grades four presets" role="radiogroup" aria-label="추천 설정">' + chips + '</div>' + body +
+    return '<section class="card"><h2 style="font-size:15px">받을 매수 알림</h2><div class="grades four presets" role="radiogroup" aria-label="미리 정한 설정">' + chips + '</div>' + body +
       '</section>';
   }
   // ---------- 지금 적용 중인 지표 한눈에 ----------
@@ -2257,7 +2258,7 @@
     var hit = function (x) { return x.cancel ? '<i class="xt bad">취소</i>' : x.hit === 'target' ? '<i class="xt ok">목표가 ' + x.days + '일</i>' : x.hit === 'stop' ? '<i class="xt bad">손절 ' + x.days + '일</i>' : '<i class="xt">진행 중</i>'; };
     return head + '<main class="page">' +
       '<p class="notice" style="margin:0">앱이 보낸 매수 신호를 실제로 따라가 봤어요. 알림 때 가격 기준, 수수료·세금 빼기 전이에요.</p>' +
-      (G.rec ? '<div class="seg" role="group" aria-label="범위"><button data-act="sigall" data-v="0" class="' + (!all ? 'on' : '') + '" aria-pressed="' + !all + '">추천 조건 통과</button><button data-act="sigall" data-v="1" class="' + (all ? 'on' : '') + '" aria-pressed="' + all + '">모든 후보 (5점 이상)</button></div>' : '') +
+      (G.rec ? '<div class="seg" role="group" aria-label="범위"><button data-act="sigall" data-v="0" class="' + (!all ? 'on' : '') + '" aria-pressed="' + !all + '">기본 조건 통과</button><button data-act="sigall" data-v="1" class="' + (all ? 'on' : '') + '" aria-pressed="' + all + '">모든 후보 (5점 이상)</button></div>' : '') +
       '<section class="card"><div class="line"><h2>전체</h2><span class="small">' + (src.all ? src.all.n : 0) + '번 · ' + (G.from ? kstDay(G.from).slice(5).replace('-', '/') + '부터' : '') + '</span></div>' + sigAgg(src.all) + '</section>' +
       ['kr', 'us', 'crypto'].filter(function (mk) { return src.mk && src.mk[mk] && src.mk[mk].n; }).map(function (mk) {
         return '<section class="card"><div class="line"><h2>' + MARKET[mk] + '</h2><span class="small">' + src.mk[mk].n + '번</span></div>' + sigAgg(src.mk[mk]) + '</section>';
@@ -2362,7 +2363,7 @@
       sec('내 보유 탭', '<ul><li><b>+ 종목 추가</b>로 가진 종목을 넣어요. 국장·미장·코인 아무 종목이나 돼요. 수량과 평균 단가는 이 휴대폰에만 저장돼요 (설정에서 로그인하면 계정에도 저장).</li><li><b>확률 계산에 쓸 지표</b>를 고르면, 그 지표들이 지금과 같았던 지난 5년의 날들에서 1·5·20거래일 뒤 실제로 오른 비율을 보여 줘요.</li><li><b>표본 적음</b>이 붙으면 비슷한 날이 적어서 숫자가 흔들리기 쉬워요. 지표를 줄여 보세요.</li><li>상승 확률은 대부분 50% 근처예요. 평소 상승 비율과 비교해서 보세요. 미래를 보장하지 않아요.</li><li><b>…에서 보기</b>를 누르면 <b>설정 → 증권사 · 거래소 앱</b>에서 고른 앱이 열리고 종목 코드가 복사돼요. 주식 10곳, 코인은 국내 4곳·해외 5곳(바이낸스·바이비트·OKX·비트겟·코인베이스) 중에 고를 수 있어요.</li><li>미장 종목은 프리마켓·애프터마켓 때 시간외 가격을 카드 위에 따로 보여 줘요. 데이마켓(주간거래) 가격은 받을 수 있는 자료가 없어요.</li><li>종목을 지우면 아래에 <b>되돌리기</b>가 5초 동안 떠요. 보유·타점·월가 픽 화면은 맨 위에서 아래로 당기면 새로 불러와요.</li><li>카드 아래에 그 종목의 최근 뉴스 제목이 나와요. 1시간 안에 나온 기사에는 <b>속보</b>가 붙어요.</li><li><b>지금 상태</b>의 %는 지난 1년 중 오늘보다 약했던 날의 비율이에요. 80%면 1년 중 상위 20% 수준이에요.</li><li><b>종목 분석</b>을 누르면 <b>투자 원칙으로 보기</b>가 나와요. 상승 추세·신고가 돌파·실적 주도주·우량 기업·안전마진·성장 대비 적정가, 널리 알려진 6가지 원칙을 몇 % 충족하는지 보여 줘요. 특정 인물이나 단체와 관계없는 점검표예요.</li><li>가진 종목이 아니어도 수량 없이 넣으면 <b>관심</b> 묶음에 들어가요.</li><li>카드의 오각형은 상승 힘·안정감·가격 매력·성장성·재무 건강 5가지를 0~100으로 그린 거예요. 가운데 숫자는 평균(종합 점수)이고 참고용이에요.</li></ul>') +
       sec('메뉴 위 선물 막대', '<ul><li><b>코스피200 선물</b>(밤에는 야간선물) 가격과 S&P500 · 나스닥100 · 다우 <b>지수 선물</b>의 등락을 보여 줘요. 코스피200 선물을 받지 못하면 미국에 상장된 한국 ETF(EWY)로 대신 보여 줘요. 밤(오후 6시 ~ 아침 6시)에는 <b>야간 선물</b>로 표시돼요.</li><li>누르면 가격, 오늘 흐름 그래프, 기준 시각이 펼쳐져요. 5분마다 새로 받고, 거래소 기준 약 10분 늦은 값이에요.</li></ul>') +
       sec('알림이 오면 이 순서로', '<ol><li>앱에서 매수 기준가·손절가를 확인해요.</li><li>증권사 앱에서 <b>현재가</b>를 꼭 다시 봐요. 국장 시세는 늦을 수 있어요.</li><li>지정가로 주문해요. 한 종목에 돈을 너무 많이 넣지 않아요.</li><li>손절가에 알림이나 주문을 걸어 둬요.</li><li>샀다면 타점 화면에서 <b>내 보유에 넣기</b>로 수량과 단가를 넣어요.</li></ol>') +
-      sec('지표 설정 · 수익성 · 안정성', li(['<b>지표 설정</b> 탭에서 받을 매수 알림 조건을 골라요. 처음이면 <b>추천</b>이 무난해요.', '<b>수익성</b>: 알림대로 100만원씩 샀을 때 한 번 살 때 평균 수익률(수수료 포함)이에요.', '<b>안정성</b>: 알림이 있었던 달 중 수익 난 달의 비율이에요.', '모두 과거 데이터로 계산한 값이라 앞으로도 그렇다는 보장은 없어요.'])) +
+      sec('지표 설정 · 수익성 · 안정성', li(['<b>지표 설정</b> 탭에서 받을 매수 알림 조건을 골라요. 처음이면 <b>기본</b>으로 시작해 보세요.', '<b>수익성</b>: 알림대로 100만원씩 샀을 때 한 번 살 때 평균 수익률(수수료 포함)이에요.', '<b>안정성</b>: 알림이 있었던 달 중 수익 난 달의 비율이에요.', '모두 과거 데이터로 계산한 값이라 앞으로도 그렇다는 보장은 없어요.'])) +
       sec('장 시간 (한국 시간)', li(['국장: 평일 09:00 ~ 15:30', '미장 데이마켓(주간거래): 10:00 ~ 18:00 · 서머타임 09:00 ~ 17:00 · 대체거래소라 거래가 적어요', '미장 프리마켓: 18:00 ~ 23:30 · 서머타임 17:00 ~ 22:30',
         '미장 정규장: 23:30 ~ 다음 날 06:00 · 서머타임 22:30 ~ 05:00', '미장 애프터마켓: 06:00 ~ 10:00 · 서머타임 05:00 ~ 09:00 · 증권사마다 끝나는 시간이 달라요', '코인: 24시간',
         '미장 타점 알림은 프리마켓 · 정규장 · 애프터마켓 모두 확인해요. 시간외 알림에는 <b>프리마켓</b> · <b>애프터마켓</b> 표시가 붙고, 거래가 적어 가격이 크게 튈 수 있으니 지정가로 주문하세요. 데이마켓(주간거래)은 아직 타점 알림이 없고, 보유 종목 가격만 보여 드려요.',
@@ -2692,7 +2693,7 @@
       var done = function () { de.classList.remove('vt-theme'); };
       try { document.startViewTransition(go).finished.then(done, done); } catch (_) { done(); go(); }
     },
-    parec: function (t) {                // 평단 기준 추천 가격 알림 두 개를 한 번에
+    parec: function (t) {                // 평단 기준 가격 알림 두 개를 한 번에
       var h = holds().filter(function (x) { return x.id === t.dataset.v; })[0], an = h && S.han && S.han.data && S.han.data.an && S.han.data.an[h.yt];
       if (!h || !(h.avg > 0)) return;
       if (!pushOn()) { S.paopen = h.id; render(); return; }
