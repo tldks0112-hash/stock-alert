@@ -1136,7 +1136,9 @@ def run(rt, book, now):
             k = None
         if k:
             f["items"].insert(0, k)
-        else:                                       # 코스피200 선물을 못 받으면 미국에 상장된 한국 ETF(EWY)로 밤 흐름 참고
+        kh = now.astimezone(KST).hour
+        stale = bool(k) and (now - datetime.fromisoformat(k["asof"].replace("Z", "+00:00"))) > timedelta(minutes=60)
+        if not k or (stale and (kh >= 18 or kh < 7)):  # 못 받았거나 밤인데 주간 마감값이면 → 미국 상장 한국 ETF(EWY)도 함께
             ew = rt.fetch_many(["EWY"], "10d", "1d").get("EWY")
             ei = rt.fetch_many(["EWY"], "2d", "15m").get("EWY")
             x = _fut_item("EWY", "한국 ETF (EWY · 미국 상장)", ew, ei)

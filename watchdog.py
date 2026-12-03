@@ -9,6 +9,8 @@
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import re
+
 import requests
 
 import app_bridge as ab
@@ -44,14 +46,16 @@ def kakao(text):
     base.send_kakao(token, text, link=DEV_URL, button="개발자 화면")
 
 
-def judge(now, beat, runs, has_engine):
+def judge(now, beat, runs, has_engine, prev=None):
     """→ (상태, 설명)  상태: ok / down / slow"""
     if beat is None:
         return "down", "엔진 실행 기록이 없어요"
     age = (now - beat).total_seconds() / 60
     if age > STALE_MIN:
         return "down", f"{age:.0f}분째 엔진이 안 돌았어요"
-    if has_engine and runs < SLOW_RUNS:
+    prev = prev or {}
+    recovering = prev.get("status") == "down" or bool(prev.get("recover"))
+    if has_engine and runs < SLOW_RUNS and not recovering:   # 막 다시 돌기 시작했을 땐 '느려짐'으로 보지 않음
         return "slow", f"최근 30분 동안 엔진이 {runs}번만 돌았어요 (원래 6번)"
     return "ok", f"마지막 실행 {age:.0f}분 전"
 
@@ -63,8 +67,8 @@ def main():
     now = datetime.now(timezone.utc)
     beat = heartbeat()
     runs, has_engine = recent_runs(now)
-    status, why = judge(now, beat, runs, has_engine)
     prev = ab.get_kv("watchdog") or {}
+    status, why = judge(now, beat, runs, has_engine, prev)
     last_note = prev.get("notified")
     msg = None
     if status != "ok":
@@ -78,16 +82,20 @@ def main():
         since = prev.get("since")
         mins = int((now - datetime.fromisoformat(since)).total_seconds() // 60) if since else None
         msg = "✅ 타점노트 엔진이 다시 돌아가요" + (f"\n멈춰 있던 시간: 약 {mins}분" if mins is not None else "")
-    sent = False
+    sent, kerr = False, None
     if msg:
         try:
             kakao(msg)
             sent = True
         except Exception as e:
+            # 실패 이유만 남김 (카카오 오류 코드 · 설명). 혹시 모를 긴 토큰 모양 글자는 가림
+            kerr = re.sub(r"[A-Za-z0-9_\-]{24,}", "***", f"{type(e).__name__}: {e}")[:160]
             print(f"카톡 보내기 실패 ({type(e).__name__})")
-    state = {"status": status, "why": why, "checked": now.isoformat(),
+    state = {"status": status, "why": why, "checked": now.isoformat(), "recover": status == "ok" and (prev.get("status") == "down" or bool(prev.get("recover"))) and runs < SLOW_RUNS,
              "since": (prev.get("since") if prev.get("status") == status else now.isoformat()) if status != "ok" else None,
-             "notified": now.isoformat() if sent else last_note if status != "ok" else None}
+             "notified": now.isoformat() if sent else last_note if status != "ok" else None,
+             "kakao_err": kerr if msg and not sent else (prev.get("kakao_err") if not msg else None),
+             "kakao_ok": now.isoformat() if sent else prev.get("kakao_ok")}
     ab.put_kv("watchdog", state)
     print(f"엔진 상태: {status} · {why}" + (" · 카톡 보냄" if sent else ""))
 
