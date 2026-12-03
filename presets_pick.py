@@ -58,37 +58,41 @@ def _rule_key(rule):
 
 
 def _tiers(pid, rows, by_key):
-    """기준마다 (후보 목록, 고르는 순서) 단계들. 앞 단계에 후보가 있으면 그 단계에서 골라요."""
+    """기준마다 (후보 목록, 고르는 순서, 단계 이름) 단계들. 앞 단계에 후보가 있으면 그 단계에서 골라요.
+    ok: 앞·뒤 절반 모두 이익 + 비슷한 조합도 이익 / strict·best: 이익은 났지만 ok 조건은 못 채움 /
+    pos: 합계는 이익이지만 앞·뒤 절반 중 한쪽이 손실 / none: 이익 난 조합이 없음"""
     ok = [r for r in rows if r["h1"] > 0 and r["h2"] > 0 and r["n"] >= MIN_N and _neighbor_ratio(r, by_key) >= NB_OK]
     loose = [r for r in rows if r["total"] > 0 and r["h1"] >= 0 and r["h2"] >= 0]
+    strictest = lambda r: (_nguards(r), r["min_score"], r["total"])
     if pid == "추천":
         return [(ok, lambda r: (r["total"],), "ok"),
-                (loose, lambda r: (_nguards(r), r["total"]), "strict")]
+                (loose, lambda r: (_nguards(r), r["total"]), "strict"),
+                (rows, strictest, "none")]
     if pid == "안정":
         return [([r for r in ok if r["n"] >= SAFE_N], lambda r: (r["avg"],), "ok"),
                 (ok, lambda r: (r["avg"],), "ok"),
-                (loose, lambda r: (_nguards(r), r["min_score"], r["avg"]), "strict")]
+                (loose, lambda r: (_nguards(r), r["min_score"], r["avg"]), "strict"),
+                (rows, strictest, "none")]
     return [([r for r in rows if r["total"] > 0 and r["n"] >= WIDE_N], lambda r: (r["total"],), "ok"),
-            (loose, lambda r: (r["total"], -_nguards(r)), "best")]
+            (loose, lambda r: (r["total"], -_nguards(r)), "best"),
+            ([r for r in rows if r["total"] > 0], lambda r: (r["total"],), "pos"),
+            (rows, lambda r: (r["total"],), "none")]
 
 
 def pick_market(pid, rows, prev_rule):
-    """한 시장에서 기준 하나 고르기 → (줄, 단계, 유지 여부). 고를 게 없으면 (None, None, False)"""
+    """한 시장에서 기준 하나 고르기 → (줄, 단계, 유지 여부). 고를 게 없으면 (None, None, False)
+    이익 난 단계에서는 예전 기준이 그 단계 후보에 있으면 그대로 둬요 (자주 안 바뀌게).
+    이익 난 조합이 하나도 없으면(none) 예전 기준이 아니라 가장 조심스러운 조합으로 바꿔요."""
     rows = [r for r in rows if r.get("n") is not None]
     by_key = {_key(r): r for r in rows}
     pk = _rule_key(prev_rule)
     for cands, order, tier in _tiers(pid, rows, by_key):
         if not cands:
             continue
-        if pk and any(_key(r) == pk for r in cands):
-            return by_key[pk], tier, True
         best = max(cands, key=lambda r: (*order(r), r["min_score"], r["need"], r["card"]))
-        return best, tier, False
-    if pk and pk in by_key:                    # 이익 난 조합이 하나도 없으면 예전 기준을 그대로
-        return by_key[pk], "keep", True
-    strict = [r for r in rows if _nguards(r) == max((_nguards(x) for x in rows), default=0)]
-    if strict:
-        return max(strict, key=lambda r: (r["min_score"], r["total"])), "strict", False
+        if tier != "none" and pk and any(_key(r) == pk for r in cands):
+            return by_key[pk], tier, True
+        return best, tier, bool(pk) and _key(best) == pk
     return None, None, False
 
 
@@ -99,33 +103,51 @@ def _names(mks):
 def _desc(pid, picks, base):
     """picks: {시장: (줄, 단계)} — 실제 숫자에 맞는 말만 넣어요"""
     mks = [m for m in MK_ORDER if m in picks]
-    weak = [m for m in mks if picks[m][1] in ("strict", "keep")]
+    by = lambda *ts: [m for m in mks if picks[m][1] in ts]
+    ok = by("ok")
+    out = []
     if pid == "추천":
-        t = "시장마다 백테스트 기간의 앞 절반·뒤 절반 모두 이익이었고, 비슷한 조합도 대체로 이익이었던 설정이에요."
-        if weak and len(weak) == len(mks):
-            t = "확실히 통한 조합이 없어서, 이익이 난 조합 중 가장 엄격한 설정으로 골랐어요."
-        elif weak:
-            t += f" {_names(weak)}은 확실히 통한 조합이 없어서 가장 엄격하게 골랐어요."
-        return t
+        if ok:
+            out.append("시장마다 백테스트 기간의 앞 절반·뒤 절반 모두 이익이었고, 비슷한 조합도 대체로 이익이었던 설정이에요."
+                       if len(ok) == len(mks) else f"{_names(ok)}은 백테스트 기간의 앞 절반·뒤 절반 모두 이익이었고, 비슷한 조합도 대체로 이익이었던 설정이에요.")
+        if by("strict"):
+            out.append(f"{_names(by('strict'))}은 그런 조합이 없어서, 이익이 난 조합 중 가장 엄격한 설정으로 골랐어요.")
+        if by("none"):
+            out.append(f"{_names(by('none'))}은 이번 백테스트 기간에 앞·뒤 절반 모두 이익이었던 조합이 없어서, 알림이 가장 적은 가장 엄격한 설정으로 골랐어요.")
+        return " ".join(out)
     if pid == "안정":
-        t = "한 번 살 때 평균 수익이 가장 높았던 설정이에요."
-        if mks and all(m in base and picks[m][0]["n"] < base[m]["n"] for m in mks):
-            t += " 알림은 '기본'보다 적어요."
-        if mks and all(m in base and picks[m][0]["dd"] < base[m]["dd"] for m in mks):
-            t += " 가장 크게 잃은 구간도 더 작았어요."
-        if weak:
-            t += f" {_names(weak)}은 확실히 통한 조합이 없어서 가장 엄격하게 골랐어요."
-        return t
-    t = "알림이 많고 합계 이익도 컸던 설정이에요."
-    if mks and all(m in base and picks[m][0]["dd"] > base[m]["dd"] for m in mks):
-        t = "알림이 많고 합계 이익도 컸지만, 크게 잃는 구간도 컸어요."
-    h2neg = [m for m in mks if picks[m][0]["h2"] < 0]
+        if ok:
+            out.append("한 번 살 때 평균 수익이 가장 높았던 설정이에요." if len(ok) == len(mks)
+                       else f"{_names(ok)}은 한 번 살 때 평균 수익이 가장 높았던 설정이에요.")
+            if all(m in base and picks[m][0]["n"] < base[m]["n"] for m in ok):
+                out.append("알림은 '기본'보다 적어요.")
+            if all(m in base and picks[m][0]["dd"] < base[m]["dd"] for m in ok):
+                out.append("가장 크게 잃은 구간도 더 작았어요.")
+        if by("strict"):
+            out.append(f"{_names(by('strict'))}은 확실히 통한 조합이 없어서, 이익이 난 조합 중 가장 엄격하게 골랐어요.")
+        if by("none"):
+            out.append(f"{_names(by('none'))}은 이번 백테스트 기간에 이익이 확실한 조합이 없어서, 알림이 가장 적은 가장 엄격한 설정으로 골랐어요.")
+        return " ".join(out)
+    if ok:
+        if all(m in base and picks[m][0]["dd"] > base[m]["dd"] for m in ok):
+            out.append("알림이 많고 합계 이익도 컸지만, 크게 잃는 구간도 컸어요." if len(ok) == len(mks)
+                       else f"{_names(ok)}은 알림이 많고 합계 이익도 컸지만, 크게 잃는 구간도 컸어요.")
+        else:
+            out.append("알림이 많고 합계 이익도 컸던 설정이에요." if len(ok) == len(mks)
+                       else f"{_names(ok)}은 알림이 많고 합계 이익도 컸던 설정이에요.")
+    h2neg = [m for m in by("ok", "pos") if picks[m][0]["h2"] < 0]
+    h1neg = [m for m in by("ok", "pos") if picks[m][0]["h1"] < 0 and m not in h2neg]
+    if by("best"):
+        out.append(f"{_names(by('best'))}은 알림이 많은 조합 중 이익 난 게 없어서, 이익이 가장 컸던 조합을 골랐어요.")
+    if by("pos"):
+        out.append(f"{_names(by('pos'))}은 앞·뒤 절반 모두 이익인 조합이 없어서, 합계 이익이 가장 컸던 조합을 골랐어요.")
     if h2neg:
-        t += f" {_names(h2neg)}은 뒤 절반이 손실이었어요."
-    few = [m for m in mks if picks[m][1] in ("best", "keep", "strict")]
-    if few:
-        t += f" {_names(few)}은 알림이 많은 조합 중 이익 난 게 없어서 이익이 가장 컸던 조합을 골랐어요."
-    return t
+        out.append(f"{_names(h2neg)}은 뒤 절반이 손실이었어요.")
+    if h1neg:
+        out.append(f"{_names(h1neg)}은 앞 절반이 손실이었어요.")
+    if by("none"):
+        out.append(f"{_names(by('none'))}은 이번 백테스트 기간에 이익 난 조합이 없어서, 손실이 가장 작았던 조합을 골랐어요.")
+    return " ".join(out)
 
 
 def build(grids, prev, run, now=None):
