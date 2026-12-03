@@ -40,6 +40,13 @@ jobs:
       - name: 준비
         run: pip install -q yfinance pandas requests pywebpush
 
+      - name: 서버 타이머 토큰 맞추기
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}                         # 이것 하나만 바꾸면 Supabase 금고도 같이 바뀌어요
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python tick_token_sync.py
+
       - name: 기록 불러오기
         uses: actions/cache/restore@v4
         with:
