@@ -1972,14 +1972,43 @@
     }).join('') + '</div>';
   }
   // ---------- 타점 상세 차트 (분 · 시 · 일 · 월, 알림 지점 표시) ----------
-  function loadChart(yt) {
+  function loadChart(yt) {               // 서버 차트 (엔진이 5분마다 새로 저장) — 1분에 한 번까지만 다시 받음
     S.charts = S.charts || {};
     var c = S.charts[yt];
     if (!LIVE || !yt || (c && (c.loading || Date.now() - c.at < 60000))) return;
     S.charts[yt] = { loading: true, at: Date.now(), data: c && c.data, updated: c && c.updated };
     rpc('app_chart', { p_code: code(), p_yt: yt }).then(function (d) { S.charts[yt] = { at: Date.now(), data: (d && d.data) || null, updated: d && d.updated }; })
-      .catch(function () { S.charts[yt] = { at: Date.now(), err: true, data: c && c.data }; })
-      .then(function () { if (/alert/.test(location.hash)) render(); });
+      .catch(function () { S.charts[yt] = { at: Date.now(), err: true, data: c && c.data, updated: c && c.updated }; })
+      .then(function () {
+        var n = S.charts[yt] || {};
+        if (/alert/.test(location.hash) && (!c || !c.data || n.updated !== c.updated || !!n.err !== !!c.err)) chartRender();
+      });
+  }
+  // 코인: 업비트 공개 시세를 휴대폰에서 바로 받아 차트를 실시간으로 (10초마다 · 시간 차트는 1분마다)
+  var UPBIT = 'https://api.upbit.com/v1/candles/';
+  function upbitMkt(yt) { var x = /^([A-Z0-9]+)-KRW$/.exec(yt || ''); return x ? 'KRW-' + x[1] : null; }
+  function upbitPts(xs) {
+    return (Array.isArray(xs) ? xs : []).slice().reverse().map(function (k) { return [Math.round(Date.parse(k.candle_date_time_utc + 'Z') / 1000), +k.trade_price]; })
+      .filter(function (q) { return isFinite(q[0]) && isFinite(q[1]) && q[1] > 0; });
+  }
+  function liveOf(a) { var L = a && a.market === 'crypto' && (S.live || {})[a.yt]; return L && !L.off && ((L.m && L.m.length > 1) || (L.h && L.h.length > 1)) ? L : null; }
+  function liveChart(a) {
+    var mk = a && a.market === 'crypto' && upbitMkt(a.yt);
+    if (!mk || document.visibilityState === 'hidden') return;
+    S.live = S.live || {};
+    var L = S.live[a.yt] || (S.live[a.yt] = {}), now = Date.now();
+    if (L.busy || L.off || now - (L.at || 0) < 9000) return;
+    var needH = now - (L.hat || 0) > 60000;
+    var get = function (u) { return fetch(UPBIT + u, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('upbit ' + r.status); return r.json(); }); };
+    L.busy = true;
+    Promise.all([get('minutes/10?market=' + mk + '&count=144'), needH ? get('minutes/60?market=' + mk + '&count=168') : null])
+      .then(function (rs) { var m0 = upbitPts(rs[0]); if (m0.length > 1) L.m = m0; if (rs[1]) { var h0 = upbitPts(rs[1]); if (h0.length > 1) L.h = h0; L.hat = now; } L.fail = 0; L.ok = Date.now(); })
+      .catch(function () { L.fail = (L.fail || 0) + 1; if (L.fail >= 3) L.off = true; })     // 3번 연속 안 되면 서버 차트만 써요
+      .then(function () { L.busy = false; L.at = Date.now(); if (route().p === 'alert') chartRender(); });
+  }
+  function chartRender() {               // 차트를 훑는 중이면 잠깐 기다렸다가 다시 그림
+    if (Date.now() - (S.scrubAt || 0) < 4000) { clearTimeout(chartRender.t); chartRender.t = setTimeout(chartRender, 4000); return; }
+    render();
   }
   var TF = [['m', '분'], ['h', '시'], ['d', '일'], ['mo', '월']];
   function tfLabel(tf, sec) {             // 한국 시간 기준 축 글자
@@ -1993,8 +2022,9 @@
     return lv.filter(function (l) { return l[0] != null && isFinite(l[0]); });
   }
   function chartBox(a, same) {
-    var m = a.market, C = a.yt ? (S.charts || {})[a.yt] : null, D = C && C.data, lv = levelsOf(a);
-    if (a.yt) setTimeout(function () { loadChart(a.yt); }, 0);
+    var m = a.market, C = a.yt ? (S.charts || {})[a.yt] : null, D = C && C.data, lv = levelsOf(a), LVd = liveOf(a);
+    if (a.yt) setTimeout(function () { loadChart(a.yt); liveChart(a); }, 0);
+    if (LVd) D = Object.assign({}, D || {}, LVd.m && LVd.m.length > 1 ? { m: LVd.m } : {}, LVd.h && LVd.h.length > 1 ? { h: LVd.h } : {});
     var legend = '<div class="clegend">' + [[a.price, '알림 때 가격', 'now']].concat(lv).map(function (l) { return '<span class="' + l[2] + '"><i></i>' + l[1] + ' <b>' + money(m, l[0]) + '</b></span>'; }).join('') + '</div>';
     if (!D) return (!LIVE || !a.yt || (C && C.err) ? '' : !C || C.loading ? '<div class="chart sk-chart" aria-hidden="true"><i class="sk"></i></div>' : '<p class="small" style="margin:10px 0 0">차트는 다음 확인(5분 안)부터 보여요.</p>') + legend;
     var at = new Date(a.created_at).getTime() / 1000;
@@ -2032,13 +2062,14 @@
       SL.svg + lines + '<path class="carea" d="' + area + '" fill="url(#cg)"/><path class="cline ' + cls + '" d="' + line + '"/>' + marks + '<g class="cx">' + xl + '</g>' +
       '<line class="cscrub" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" style="display:none"/></svg><div class="ctip" style="display:none"></div></div>' +
       (SL.edge.top.length || SL.edge.bot.length ? '<p class="small srout">' + (SL.edge.top.length ? '↑ 화면 위 ' + esc(SL.edge.top.join(' · ')) : '') + (SL.edge.top.length && SL.edge.bot.length ? ' · ' : '') + (SL.edge.bot.length ? '↓ 화면 아래 ' + esc(SL.edge.bot.join(' · ')) : '') + '</p>' : '') +
-      tabs + legend + srLegend(SR, m) + srProb(SR, m) + '<p class="small cnote">' + (C.updated ? hm(C.updated) + ' 기준 · ' : '') + '점: 이 종목 알림이 온 곳 · 점선: 지지선·저항선(지금 기준)' + (m === 'kr' ? ' · 국장은 15~20분 늦어요' : '') + '</p>';
+      tabs + legend + srLegend(SR, m) + srProb(SR, m) + '<p class="small cnote">' + (LVd && (tf === 'm' || tf === 'h') ? '<b class="livetag">실시간</b> 업비트 시세 · ' : C && C.updated ? hm(C.updated) + ' 기준 · ' : '') + '점: 이 종목 알림이 온 곳 · 점선: 지지선·저항선(지금 기준)' + (m === 'kr' ? ' · 국장은 15~20분 늦어요' : m === 'us' ? ' · 5분마다 새로 받아요' : '') + '</p>';
   }
   function chartScrub(e) {               // 차트를 누르거나 훑으면 그때 시각 · 가격
     var box = e.target.closest && e.target.closest('.chart[data-chart]');
     if (!box || !S.chartPts) return;
     var sv = box.querySelector('svg'), r = sv.getBoundingClientRect(), C = S.chartPts;
     var i = Math.max(0, Math.min(C.n - 1, Math.round((e.clientX - r.left) / r.width * (C.n - 1))));
+    S.scrubAt = Date.now();
     var q = C.pts[i], x = (i / (C.n - 1) * (C.W - 2) + 1), ln = box.querySelector('.cscrub'), tip = box.querySelector('.ctip');
     ln.setAttribute('x1', x); ln.setAttribute('x2', x); ln.style.display = '';
     tip.textContent = tfLabel(C.tf, q[0]) + ' · ' + money(C.m, q[1]);
@@ -2941,6 +2972,13 @@
   window.addEventListener('hashchange', render);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { loadFeed(); loadFut(); } });
   setInterval(loadFut, 60000);
+  setInterval(function () {              // 타점 상세 화면을 보는 동안: 코인은 10초마다 실시간, 다른 시장은 1분마다 서버 차트 확인
+    if (document.visibilityState !== 'visible' || route().p !== 'alert') return;
+    var a = ((S.feed && S.feed.alerts) || []).filter(function (x) { return String(x.id) === String(route().id); })[0];
+    if (!a || !a.yt) return;
+    liveChart(a);
+    loadChart(a.yt);
+  }, 10000);
   setInterval(function () { if (document.visibilityState === 'visible' && !/settings|alert|ind|guide|hold|notice|dev|feedback/.test(location.hash)) loadFeed(); }, 60000);
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('sw.js').catch(function () {});
