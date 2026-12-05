@@ -836,17 +836,28 @@
     return '<div class="pameter ' + cls + '"><div class="line"><span class="small">가격 알림</span><b>' + n + ' / ' + max + '개</b></div><div class="pmbar"><i style="width:' + Math.round(r * 100) + '%"></i></div>' +
       (r >= 0.8 ? '<p class="small" style="margin:4px 0 0">' + (r >= 1 ? '더 걸려면 울린 알림이나 안 쓰는 알림을 지워 주세요.' : '곧 꽉 차요. 안 쓰는 알림은 지워 주세요.') + '</p>' : '') + '</div>';
   }
+  function srTargets(an) {               // 지금 가격 위의 가장 가까운 저항선 · 아래의 가장 가까운 지지선 → [종류, 가격, 표시]
+    var sr = an && an.ok && an.sr, cur = an && an.price, out = [];
+    if (!sr || !cur) return out;
+    var R = (sr.res || []).filter(function (x) { return x.p > cur; })[0], U = (sr.sup || []).filter(function (x) { return x.p < cur; })[0];
+    if (R) out.push(['up', R.p, 'res']);
+    if (U) out.push(['down', U.p, 'sup']);
+    return out;
+  }
   function paRows(h, an) {
     var mine = paList().filter(function (a) { return a.yt === h.yt; }), m = h.market, price = an && an.ok ? an.price : null;
+    var srt = srTargets(an), srOn = mine.some(function (a) { return a.tag && !a.fired_at; });
+    var srBtn = srt.length && !srOn && (S.hopen === h.id || S.paopen === h.id) ? '<button class="pa rec" data-act="pasr" data-v="' + esc(h.id) + '">📏 ' +
+      srt.map(function (q) { return (q[2] === 'res' ? '저항 ' : '지지 ') + money(m, q[1]); }).join(' · ') + ' 도착 알림</button>' : '';
     var chips = mine.map(function (a) {
       var up = a.kind === 'up', gap = price ? (a.price / price - 1) * 100 : null;
-      return '<span class="pa ' + (a.fired_at ? 'fired' : up ? 'up' : 'down') + '">' + (up ? '🎯 ' : '🛑 ') + money(m, a.price) + (up ? ' 이상' : ' 이하') +
+      return '<span class="pa ' + (a.fired_at ? 'fired' : up ? 'up' : 'down') + '">' + (a.tag === 'res' ? '📈 저항 ' : a.tag === 'sup' ? '📉 지지 ' : up ? '🎯 ' : '🛑 ') + money(m, a.price) + (a.tag ? '' : up ? ' 이상' : ' 이하') +
         (a.fired_at ? ' <small>울림 ' + mmdd(kstDay(a.fired_at)) + ' ' + hm(a.fired_at) + '</small>' : gap != null ? ' <small>' + pct(gap) + '</small>' : '') +
         '<button data-act="padel" data-v="' + a.id + '" aria-label="가격 알림 지우기">' + ICON.x + '</button></span>';
     }).join('');
     var rec = h.avg > 0 && +h.qty > 0 && price && !mine.some(function (a) { return !a.fired_at; }) ? '<button class="pa rec" data-act="parec" data-v="' + esc(h.id) + '">⚡ 평단 기준 손절 -10% · 목표 +20% 한 번에 걸기</button>' : '';
-    if (S.paopen === h.id) return '<div class="parow">' + chips + rec + '</div>' + paForm(h, an);
-    return '<div class="parow">' + chips + '<button class="pa add" data-act="paopen" data-v="' + esc(h.id) + '">+ 가격 알림</button></div>';
+    if (S.paopen === h.id) return '<div class="parow">' + chips + rec + srBtn + '</div>' + paForm(h, an);
+    return '<div class="parow">' + chips + srBtn + '<button class="pa add" data-act="paopen" data-v="' + esc(h.id) + '">+ 가격 알림</button></div>';
   }
   function paForm(h, an) {
     if (!LIVE) return '<p class="small pabox">앱 연결이 끝나면 쓸 수 있어요.</p>';
@@ -861,7 +872,7 @@
       '<div class="seg"><button type="button" class="' + (up ? 'on' : '') + '" data-act="pakind" data-v="up">🎯 목표가 <small>오르면</small></button><button type="button" class="' + (!up ? 'on' : '') + '" data-act="pakind" data-v="down">🛑 손절가 <small>내리면</small></button></div>' +
       '<label>' + (up ? '이 가격 이상이 되면 알려 주세요' : '이 가격 이하가 되면 알려 주세요') + ' (' + unit + ')<input name="price" type="text" inputmode="decimal" autocomplete="off" data-fmt="amt" required value="' + esc(fmtAmt(dflt)) + '"></label>' +
       (quick ? '<div class="picks paq"><span class="small">지금 ' + money(m, price) + ' 기준</span>' + quick + '</div>' : '') +
-      '<p class="small" style="margin:0">5분마다 확인해서 한 번 울리고 끝나요. 국장 시세는 15~20분 늦어요. 이 휴대폰 알림 주소와 종목 코드·가격만 서버에 저장되고, 울린 뒤 7일이 지나거나 지우면 바로 없어져요.</p>' +
+      '<p class="small" style="margin:0">5분마다 확인해서 한 번 울리고 끝나요. 국장은 네이버 실시간 시세로 확인해요. 이 휴대폰 알림 주소와 종목 코드·가격만 서버에 저장되고, 울린 뒤 7일이 지나거나 지우면 바로 없어져요.</p>' +
       '<div class="two"><button type="button" class="btn ghost" data-act="paclose">취소</button><button class="btn" type="submit"' + (S.busy ? ' disabled aria-busy="true"' : '') + '>' + (S.busy ? '<span class="spin" aria-hidden="true"></span>거는 중' : '알림 걸기') + '</button></div></form>';
   }
   function probFor(prob, h, an) {             // 고른 지표가 지금과 같았던 과거 날들 → 1·5·20거래일 뒤 오른 비율
@@ -1145,7 +1156,7 @@
     var ni = nws && nws.items;
     var scoreLine = an.axes && score != null ? '<div class="line hscore"><span>종합 점수 <small class="small">참고용 · 종목 분석에서 자세히</small></span><b class="' + (score >= 70 ? 'red' : score < 40 ? 'blue' : '') + '">' + score + '점 · ' + (score >= 70 ? '높은 편' : score >= 40 ? '중간' : '낮은 편') + '</b></div>' : '';
     var iss = issueFresh(nws && nws.issues);
-    var body = extRow(h) + (m === 'kr' ? nightLine(krCode(h.yt) || h.code, +h.avg) : '') + srSpark(an, m) + srProb(an.sr, m, !open) + mine + peerRows(h, an, open) + holdX(an, open) + (open ? glance : scoreLine + probLine(probFor(prob, h, an))) +
+    var body = extRow(h) + (m === 'kr' ? nightLine(krCode(h.yt) || h.code, +h.avg) : '') + (open ? holdChart(h, an) : srSpark(an, m)) + srProb(an.sr, m, !open) + mine + peerRows(h, an, open) + holdX(an, open) + (open ? glance : scoreLine + probLine(probFor(prob, h, an))) +
       (!open ? (iss ? issueList(iss, 1) : ni && ni.length ? newsList(ni, 1) : '') : '');
     var more = '';
     if (open) {
@@ -2138,7 +2149,7 @@
       .catch(function () { S.charts[yt] = { at: Date.now(), err: true, data: c && c.data, updated: c && c.updated }; })
       .then(function () {
         var n = S.charts[yt] || {};
-        if (/alert/.test(location.hash) && (!c || !c.data || n.updated !== c.updated || !!n.err !== !!c.err)) chartRender();
+        if ((/alert/.test(location.hash) || holdOpenYt() === yt) && (!c || !c.data || n.updated !== c.updated || !!n.err !== !!c.err)) chartRender();
       });
   }
   // 코인: 업비트 공개 시세를 휴대폰에서 바로 받아 차트를 실시간으로 (10초마다 · 시간 차트는 1분마다)
@@ -2159,7 +2170,7 @@
       .then(function (r) { if (!r.ok) throw new Error('kr-live ' + r.status); return r.json(); })
       .then(function (j) { if (j && Array.isArray(j.m) && j.m.length > 1) { L.m = j.m; L.src = 'naver'; L.ok = Date.now(); } L.closed = !(j && j.open); L.fail = 0; })
       .catch(function () { L.fail = (L.fail || 0) + 1; if (L.fail >= 3) L.off = true; })
-      .then(function () { L.busy = false; L.at = Date.now(); if (route().p === 'alert') chartRender(); });
+      .then(function () { L.busy = false; L.at = Date.now(); if (route().p === 'alert' || holdOpenYt() === a.yt) chartRender(); });
   }
   function liveChart(a) {
     if (!a || document.visibilityState === 'hidden') return;
@@ -2176,7 +2187,7 @@
     Promise.all([get('minutes/10?market=' + mk + '&count=144'), needH ? get('minutes/60?market=' + mk + '&count=168') : null])
       .then(function (rs) { var m0 = upbitPts(rs[0]); if (m0.length > 1) L.m = m0; if (rs[1]) { var h0 = upbitPts(rs[1]); if (h0.length > 1) L.h = h0; L.hat = now; } L.fail = 0; L.ok = Date.now(); })
       .catch(function () { L.fail = (L.fail || 0) + 1; if (L.fail >= 3) L.off = true; })     // 3번 연속 안 되면 서버 차트만 써요
-      .then(function () { L.busy = false; L.at = Date.now(); if (route().p === 'alert') chartRender(); });
+      .then(function () { L.busy = false; L.at = Date.now(); if (route().p === 'alert' || holdOpenYt() === a.yt) chartRender(); });
   }
   function chartRender() {               // 차트를 훑는 중이면 잠깐 기다렸다가 다시 그림
     if (Date.now() - (S.scrubAt || 0) < 4000) { clearTimeout(chartRender.t); chartRender.t = setTimeout(chartRender, 4000); return; }
@@ -2237,6 +2248,55 @@
       '<line class="cscrub" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" style="display:none"/></svg><div class="ctip" style="display:none"></div></div>' +
       (SL.edge.top.length || SL.edge.bot.length ? '<p class="small srout">' + (SL.edge.top.length ? '↑ 화면 위 ' + esc(SL.edge.top.join(' · ')) : '') + (SL.edge.top.length && SL.edge.bot.length ? ' · ' : '') + (SL.edge.bot.length ? '↓ 화면 아래 ' + esc(SL.edge.bot.join(' · ')) : '') + '</p>' : '') +
       tabs + legend + srLegend(SR, m) + srProb(SR, m) + '<p class="small cnote">' + (liveTf ? '<b class="livetag">실시간</b> ' + (LVd.src === 'naver' ? '네이버' : '업비트') + ' 시세' + (LVd.closed && LVd.src === 'naver' ? '(장 마감)' : '') + ' · ' : C && C.updated ? hm(C.updated) + ' 기준 · ' : '') + '점: 이 종목 알림이 온 곳 · 점선: 지지선·저항선(지금 기준)' + (m === 'kr' && !liveTf ? ' · 국장 시·일 차트는 15~20분 늦어요' : m === 'us' ? ' · 5분마다 새로 받아요' : '') + '</p>';
+  }
+  function holdOpen() {                  // 보유 화면에서 '종목 분석'을 펼친 종목 (수정 중이면 다시 그리지 않음)
+    if (route().p !== 'hold' || !S.hopen || S.hedit) return null;
+    return holds().filter(function (h) { return h.id === S.hopen; })[0] || null;
+  }
+  function holdOpenYt() { var h = holdOpen(); return h ? h.yt : null; }
+  var TF_SPAN = { m: ['마지막 거래일', '24시간'], h: ['최근 10거래일', '7일'], d: ['1년', '1년'], mo: ['2년', '2년'] };
+  function holdChart(h, an) {             // 보유 종목 '종목 분석'의 큰 차트: 분(국장 네이버 · 코인 업비트 실시간) · 시 · 일 · 월 + 지지·저항선 · 내 평단
+    var m = h.market, yt = h.yt, id = 'h:' + h.id, a = { market: m, yt: yt }, C = yt ? (S.charts || {})[yt] : null, D = C && C.data, LVd = liveOf(a);
+    if (yt) setTimeout(function () { loadChart(yt); liveChart(a); }, 0);
+    if (LVd) D = Object.assign({}, D || {}, LVd.m && LVd.m.length > 1 ? { m: LVd.m } : {}, LVd.h && LVd.h.length > 1 ? { h: LVd.h } : {});
+    var has = D ? TF.filter(function (q) { return D[q[0]] && D[q[0]].length > 1; }).map(function (q) { return q[0]; }) : [];
+    if (!has.length) {
+      if (LIVE && yt && (!C || C.loading)) return '<div class="chart sk-chart" aria-hidden="true"><i class="sk"></i></div>';
+      return srSpark(an, m) + (LIVE && yt ? '<p class="small cnote">큰 차트는 다음 분석 때(15분 안)부터 보여요.</p>' : '');
+    }
+    var pick = (S.ctf || {})[id], tf = pick && has.indexOf(pick) >= 0 ? pick : has[0];
+    var P = D[tf], n = P.length, SR = D.sr || an.sr, avg = +h.avg > 0 ? +h.avg : null;
+    var liveTf = !!(LVd && ((tf === 'm' && LVd.m && LVd.m.length > 1) || (tf === 'h' && LVd.h && LVd.h.length > 1)));
+    var W = 340, H = 180, T = 10, B = 22;
+    var ys = P.map(function (q) { return q[1]; }), lo0 = Math.min.apply(null, ys), hi0 = Math.max.apply(null, ys);
+    var showAvg = !!avg && avg > lo0 * 0.8 && avg < hi0 * 1.25;              // 평단이 너무 멀면 선은 빼고 글자로만
+    if (showAvg) ys.push(avg);
+    var lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys), rr = srRange(SR, lo, hi); lo = rr[0]; hi = rr[1];
+    var pad = (hi - lo) * 0.08 || hi * 0.01 || 1; lo -= pad; hi += pad;
+    var X = function (i) { return (i / (n - 1) * (W - 2) + 1).toFixed(1); }, Y = function (v) { return (T + (hi - v) / (hi - lo) * (H - T - B)).toFixed(1); };
+    var SL = srLines(SR, Y, lo, hi, W, m) || { svg: '', edge: { top: [], bot: [] } };
+    var up = P[n - 1][1] >= P[0][1], cls = up ? 'red' : 'blue';
+    var line = P.map(function (q, i) { return (i ? 'L' : 'M') + X(i) + ',' + Y(q[1]); }).join('');
+    var area = line + 'L' + X(n - 1) + ',' + (H - B) + 'L' + X(0) + ',' + (H - B) + 'Z';
+    var lines = showAvg ? '<line class="lvl red" x1="0" x2="' + W + '" y1="' + Y(avg) + '" y2="' + Y(avg) + '"/>' : '';
+    var xl = [0, Math.floor((n - 1) / 2), n - 1].map(function (i, k) { return '<text x="' + X(i) + '" y="' + (H - 6) + '" text-anchor="' + (k === 0 ? 'start' : k === 2 ? 'end' : 'middle') + '">' + esc(tfLabel(tf, P[i][0])) + '</text>'; }).join('');
+    S.chartPts = { pts: P, tf: tf, m: m, W: W, n: n };
+    var last = P[n - 1][1], vs = (last / P[0][1] - 1) * 100, span = TF_SPAN[tf][m === 'crypto' ? 1 : 0];
+    var tabs = '<div class="seg four ctabs" role="tablist" aria-label="차트 기간">' + TF.map(function (q) {
+      var ok = has.indexOf(q[0]) >= 0, on = q[0] === tf;
+      return '<button role="tab" data-act="ctf" data-id="' + esc(id) + '" data-v="' + q[0] + '" class="' + (on ? 'on' : '') + '" aria-selected="' + on + '"' + (ok ? '' : ' disabled') + '>' + q[1] + '</button>';
+    }).join('') + '</div>';
+    var src = liveTf ? '<b class="livetag">실시간</b> ' + (LVd.src === 'naver' ? '네이버' : '업비트') + ' 시세' + (LVd.closed && LVd.src === 'naver' ? '(장 마감)' : '') + ' · '
+      : C && C.updated ? hm(C.updated) + ' 기준 · ' : '';
+    var late = liveTf ? '' : m === 'kr' && tf === 'm' ? ' · 국장 분 차트는 장중에 실시간으로 바뀌어요' : (tf === 'd' || tf === 'mo') ? ' · 일·월 차트는 몇 시간마다 새로 받아요' : m === 'us' ? ' · 미장은 늦을 수 있어요' : '';
+    return '<div class="hbig"><div class="chead"><span class="small">' + span + '</span><b>' + money(m, last) + '</b><span class="' + tone(vs) + '">' + pct(vs) + '</span></div>' +
+      '<div class="chart" data-chart="1"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(TF.filter(function (q) { return q[0] === tf; })[0][1] + ' 차트, 지지선·저항선과 내 평단 표시') + '">' +
+      '<defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="cg0 ' + cls + '"/><stop offset="1" class="cg1"/></linearGradient></defs>' +
+      SL.svg + lines + '<path class="carea" d="' + area + '" fill="url(#cg)"/><path class="cline ' + cls + '" d="' + line + '"/><g class="cx">' + xl + '</g>' +
+      '<line class="cscrub" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" style="display:none"/></svg><div class="ctip" style="display:none"></div></div>' +
+      (SL.edge.top.length || SL.edge.bot.length ? '<p class="small srout">' + (SL.edge.top.length ? '↑ 화면 위 ' + esc(SL.edge.top.join(' · ')) : '') + (SL.edge.top.length && SL.edge.bot.length ? ' · ' : '') + (SL.edge.bot.length ? '↓ 화면 아래 ' + esc(SL.edge.bot.join(' · ')) : '') + '</p>' : '') +
+      tabs + (avg ? '<div class="clegend"><span class="red"><i></i>내 평단 <b>' + money(m, avg) + '</b>' + (showAvg ? '' : ' <small>(화면 밖)</small>') + '</span></div>' : '') +
+      '<p class="small cnote">' + src + '점선: 지지선·저항선' + (avg ? '·내 평단' : '') + ' · 차트를 누르면 그때 가격' + late + '</p></div>';
   }
   function chartScrub(e) {               // 차트를 누르거나 훑으면 그때 시각 · 가격
     var box = e.target.closest && e.target.closest('.chart[data-chart]');
@@ -2926,6 +2986,27 @@
         } });
       }).catch(function (e) { paErr(e); render(); });
     },
+    pasr: function (t) {                 // 가장 가까운 저항선 · 지지선에 닿으면 알림 (두 개를 한 번에 · 한 번 울리면 끝)
+      var h = holds().filter(function (x) { return x.id === t.dataset.v; })[0], an = h && S.han && S.han.data && S.han.data.an && S.han.data.an[h.yt];
+      var sets = srTargets(an);
+      if (!h || !sets.length) return;
+      if (!pushOn()) { S.paopen = h.id; render(); return; }
+      var m = h.market, made = [];
+      t.disabled = true; t.innerHTML = '<span class="spin" aria-hidden="true"></span>거는 중';
+      myEndpoint().then(function (ep) {
+        if (!ep) throw new Error('push off');
+        return sets.reduce(function (pr, q) {
+          return pr.then(function () { return rpc('app_price_set_tag', { p_code: code(), p_endpoint: ep, p_yt: h.yt, p_market: m, p_name: h.name, p_kind: q[0], p_price: q[1], p_tag: q[2] }).then(function (l) { paSet(l); made.push(q); }); });
+        }, Promise.resolve()).then(function () { return ep; });
+      }).then(function (ep) {
+        render();
+        toast(made.map(function (q) { return (q[2] === 'res' ? '저항 ' : '지지 ') + money(m, q[1]); }).join(' · ') + ' 도착 알림을 걸었어요', { kind: 'ok', action: '되돌리기', onAction: function () {
+          var ids = paList().filter(function (a) { return a.yt === h.yt && !a.fired_at && a.tag && made.some(function (q) { return q[2] === a.tag && +q[1] === +a.price; }); }).map(function (a) { return a.id; });
+          ids.reduce(function (pr, id) { return pr.then(function () { return rpc('app_price_del', { p_code: code(), p_endpoint: ep, p_id: id }).then(paSet); }); }, Promise.resolve())
+            .then(function () { render(); toast('되돌렸어요', { kind: 'ok' }); }).catch(paErr);
+        } });
+      }).catch(function (e) { paErr(e); render(); });
+    },
     paopen: function (t) { S.paopen = t.dataset.v; S.pakind = 'up'; S.paval = ''; render(); },
     paclose: function () { S.paopen = null; S.paval = ''; render(); },
     pakind: function (t) { S.pakind = t.dataset.v; S.paval = ''; render(); },
@@ -2939,7 +3020,7 @@
           paSet(l); render();
           if (!a || a.fired_at) { toast('가격 알림을 지웠어요'); return; }
           toast('가격 알림을 지웠어요', { action: '되돌리기', onAction: function () {
-            rpc('app_price_set', { p_code: code(), p_endpoint: ep0, p_yt: a.yt, p_market: a.market, p_name: a.name, p_kind: a.kind, p_price: a.price })
+            rpc(a.tag ? 'app_price_set_tag' : 'app_price_set', Object.assign({ p_code: code(), p_endpoint: ep0, p_yt: a.yt, p_market: a.market, p_name: a.name, p_kind: a.kind, p_price: a.price }, a.tag ? { p_tag: a.tag } : {}))
               .then(function (l2) { paSet(l2); render(); toast('되돌렸어요', { kind: 'ok' }); }).catch(paErr);
           } });
         }).catch(paErr);
@@ -2967,7 +3048,7 @@
     },
     hpick: function (t) { S.hsel = (S.hres || [])[+t.dataset.v]; render(); },
     hback: function () { if (S.hsel) { S.hsel = null; render(); } else location.hash = '#/hold'; },
-    hmore: function (t) { S.hopen = S.hopen === t.dataset.v ? null : t.dataset.v; render(); },
+    hmore: function (t) { S.hopen = S.hopen === t.dataset.v ? null : t.dataset.v; S.scrubAt = 0; render(); },
     hedit: function (t) { S.hedit = t.dataset.v; S.hdel = null; render(); },
     hcancel: function () { S.hedit = null; S.hdel = null; if (location.hash.indexOf('add') >= 0 && S.hsel) { S.hsel = null; } render(); },
     hdel: function (t) {                 // 바로 지우고 5초 동안 '되돌리기'
@@ -3150,6 +3231,8 @@
   setInterval(loadFut, 60000);
   setInterval(function () {              // 타점 상세 화면을 보는 동안: 코인·국장은 10초마다 실시간, 미장은 1분마다 서버 차트 확인
     if (document.visibilityState === 'visible' && route().p === 'night') { loadNight(route().id); return; }
+    var ho = document.visibilityState === 'visible' && holdOpen();
+    if (ho && ho.yt) { liveChart({ market: ho.market, yt: ho.yt }); loadChart(ho.yt); return; }
     if (document.visibilityState !== 'visible' || route().p !== 'alert') return;
     var a = ((S.feed && S.feed.alerts) || []).filter(function (x) { return String(x.id) === String(route().id); })[0];
     if (!a || !a.yt) return;
