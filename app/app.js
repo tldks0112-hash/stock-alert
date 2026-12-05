@@ -1075,10 +1075,10 @@
     var fl = (k ? [k] : []).concat(F.filter(function (x) { return x.key !== 'K200N' && x.key !== 'EWY'; }).slice(0, 2)).concat(!k || kOld ? F.filter(function (x) { return x.key === 'EWY'; }) : []);
     var kn = !krxOpen() && nightItem('069500');
     if (!krxOpen()) setTimeout(function () { loadNight(); }, 0);
-    var nchip = kn && !kn.open ? '<a href="#/night" class="hnk"><small>코스피200 밤 · 바이낸스</small><b class="' + tone(kn.chg) + '">' + pct(kn.chg) + '</b><i>종목별 보기 ›</i></a>' : '';
+    var nchip = kn && !kn.open ? '<a href="#/night/kr" class="hnk"><small>코스피200 밤 · 바이낸스</small><b class="' + tone(kn.chg) + '">' + pct(kn.chg) + '</b><i>종목별 보기 ›</i></a>' : '';
     var fline = fl.length || nchip ? '<div class="hfut">' + nchip + fl.map(function (x) {
       return '<span><small>' + esc(x.key === 'K200N' ? (kOld ? '코스피200 · ' + hm(x.asof) + ' 마감' : futNight() ? '코스피200 야간' : '코스피200 선물') : FUT_SHORT[x.key] || x.name) + '</small><b>' + futNum(x.last) + '</b><i class="' + tone(x.pct) + '">' + pct(x.pct) + '</i></span>';
-    }).join('') + '</div>' + (futNight() || kOld ? '<p class="small hnight">' + (usNow() ? usLine() + '<br>' : '') + (nchip ? '밤에는 바이낸스의 코스피200(KODEX 200)·국장 종목 선물과 미국 지수 선물로 흐름을 봐요 · 참고용 <a href="#/night">국장 종목 밤 시세 ›</a>' : '밤에는 야간선물 대신 미국 지수 선물과 EWY(미국에 상장된 한국 ETF)로 흐름을 봐요 · 참고용') + '</p>' : '') : '';
+    }).join('') + '</div>' + (futNight() || kOld ? '<p class="small hnight">' + (usNow() ? usLine() + '<br>' : '') + (nchip ? '밤에는 바이낸스의 코스피200(KODEX 200)·국장 종목 선물과 미국 지수 선물로 흐름을 봐요 · 참고용 <a href="#/night">24시간 시세 ›</a>' : '밤에는 야간선물 대신 미국 지수 선물과 EWY(미국에 상장된 한국 ETF)로 흐름을 봐요 · 참고용') + '</p>' : '') : '';
     var top = topIssue(hs);
     if (top) hs = hs.filter(function (x) { return x !== top; });
     var show = S.headAll ? hs : hs.slice(0, 4);
@@ -1142,8 +1142,8 @@
     var pl = ok && h.avg > 0 ? price / h.avg - 1 : null, val = ok && h.qty > 0 ? price * h.qty : null;
     var open = S.hopen === h.id, B = BROKERS[m === 'crypto' ? broker().coin : broker().stock];
     var name = '<div class="hname"><b class="name">' + esc(h.name) + '</b><span class="small">' + MARKET[m] + ' · ' + esc(h.code) + (SRC_TAG[h.src] ? ' · <i class="srctag">' + SRC_TAG[h.src] + '</i>' : '') + '</span></div>';
-    if (!an) return '<section class="card hcard"><div class="hhead">' + name + '</div>' + (S.han && S.han.loading && !(S.han.data && S.han.data.an) ? '<div class="sk-lines" aria-hidden="true"><i class="sk w70"></i><i class="sk w40"></i></div>' : '<p class="small" style="margin:0">분석을 준비하고 있어요. 새 종목은 5분쯤 걸려요.</p>') + hButtons(h, B, open) + '</section>';
-    if (!ok) return '<section class="card hcard"><div class="hhead">' + name + '</div><p class="small" style="margin:0">' + esc(an.err || '분석할 수 없어요') + '. 종목 코드를 확인해 주세요.</p>' + hButtons(h, B, open) + '</section>';
+    if (!an) return '<section class="card hcard" id="hc-' + esc(h.id) + '"><div class="hhead">' + name + '</div>' + (S.han && S.han.loading && !(S.han.data && S.han.data.an) ? '<div class="sk-lines" aria-hidden="true"><i class="sk w70"></i><i class="sk w40"></i></div>' : '<p class="small" style="margin:0">분석을 준비하고 있어요. 새 종목은 5분쯤 걸려요.</p>') + hButtons(h, B, open) + '</section>';
+    if (!ok) return '<section class="card hcard" id="hc-' + esc(h.id) + '"><div class="hhead">' + name + '</div><p class="small" style="margin:0">' + esc(an.err || '분석할 수 없어요') + '. 종목 코드를 확인해 주세요.</p>' + hButtons(h, B, open) + '</section>';
     var x = an.extra || {}, v = an.vals || {};
     var head = '<div class="hhead">' + name + '<div class="hprice"><b data-roll="hp:' + esc(h.yt) + '">' + money(m, price) + '</b><span class="' + tone(an.chg) + '">' + pct(an.chg) + '</span></div></div>' + evBadges(an);
     var mine = pl != null ? '<div class="line hpl havg"><span>내 평단가 <small class="small">지금 가격과 비교 · 참고용</small></span><b>' + money(m, h.avg) + ' <i class="' + tone(pl * 100) + '">' + pct(pl * 100) + '</i></b></div>' +
@@ -1190,7 +1190,7 @@
         '<p class="small" style="margin:8px 0 0">' + hm(an.updated || an.asof) + ' 기준 · ' + (m === 'us' ? '위 가격과 점수는 미장 정규장 기준이에요. 시간외(프리·애프터·데이마켓) 가격이 있으면 맨 위에 따로 보여 드려요.' : '국장 시세는 15~20분 늦을 수 있어요.') + '</p>' +
         '<button class="btn ghost" style="margin-top:10px" data-act="hshare" data-v="' + esc(h.id) + '">이 카드 이미지로 공유하기</button>';
     }
-    return '<section class="card hcard">' + head + body + paRows(h, an) + more + hButtons(h, B, open) + '</section>';
+    return '<section class="card hcard" id="hc-' + esc(h.id) + '">' + head + body + paRows(h, an) + more + hButtons(h, B, open) + '</section>';
   }
   function hButtons(h, B, open) {
     if (S.hedit === h.id) return hForm(h);
@@ -1206,6 +1206,22 @@
       '<div class="two"><button type="button" class="btn ghost" data-act="' + (h.id ? 'hdel' : 'hcancel') + '" data-v="' + esc(h.id || '') + '">' + (h.id ? '지우기' : '취소') + '</button>' +
       '<button class="btn" type="submit">저장</button></div>' + (h.id ? '<button type="button" class="btn ghost" data-act="hcancel">닫기</button>' : '') + '</form>';
   }
+  var HMK = [['all', '전체'], ['kr', '국장'], ['us', '미장'], ['crypto', '코인']];
+  function holdGlance(view, an, mk) {      // 보유 화면 맨 위 '한눈에 보기': 종목마다 한 줄 (가격 · 오늘 · 평단 대비) · 누르면 그 카드로
+    if (!view.length) return '';
+    var row = function (h) {
+      var a = an[h.yt], ok = a && a.ok, m = h.market, held = +h.qty > 0, pl = ok && held && h.avg > 0 ? (a.price / h.avg - 1) * 100 : null;
+      var unit = m === 'crypto' ? '개' : '주', q = held ? (+h.qty).toLocaleString('ko-KR', { maximumFractionDigits: 6 }) + unit : '관심';
+      return '<button class="grow2" data-act="hjump" data-v="' + esc(h.id) + '"><span class="gn"><b>' + esc(h.name) + '</b><small>' + q + (held && h.avg > 0 ? ' · 평단 ' + money(m, h.avg) : '') + '</small></span>' +
+        '<span class="gp"><b>' + (ok ? money(m, a.price) : '-') + '</b><small class="' + (ok ? tone(a.chg) : '') + '">' + (ok ? '오늘 ' + pct(a.chg) : '분석 준비 중') + '</small></span>' +
+        '<span class="gl">' + (pl != null ? '<b class="' + tone(pl) + '">' + pct(pl) + '</b><small>' + amt(m === 'us' ? 'us' : 'kr', (a.price - h.avg) * h.qty) + '</small>' : '<small>-</small>') + '</span></button>';
+    };
+    var sort = function (xs) { return xs.filter(function (h) { return +h.qty > 0; }).concat(xs.filter(function (h) { return !(+h.qty > 0); })); };
+    var body = mk === 'all'
+      ? ['kr', 'us', 'crypto'].map(function (k) { var xs = view.filter(function (h) { return h.market === k; }); return xs.length ? '<p class="gsub">' + MARKET[k] + ' <span>' + xs.length + '</span></p>' + sort(xs).map(row).join('') : ''; }).join('')
+      : sort(view).map(row).join('');
+    return '<section class="card hglance"><div class="line"><h2 style="font-size:15px">한눈에 보기</h2><span class="small">누르면 자세히 · 평단 대비는 오른쪽</span></div>' + body + '</section>';
+  }
   function pageHold() {
     var list = holds(), D = S.han && S.han.data, an = (D && D.an) || {}, prob = D && D.prob, NW = (D && D.news) || {};
     if (list.length) setTimeout(function () { loadHold(false); loadPA(false); }, 0);
@@ -1214,26 +1230,40 @@
       var on = sel.indexOf(q[0]) >= 0;
       return '<button class="' + (on ? 'on' : '') + '" data-act="hind" data-v="' + q[0] + '" aria-pressed="' + on + '">' + q[1] + '</button>';
     }).join('') + '</div>';
-    var held = list.filter(function (h) { return +h.qty > 0; }), watch = list.filter(function (h) { return !(+h.qty > 0); });
-    var tot = { kr: [0, 0, 0, 0], us: [0, 0, 0, 0] };
-    held.forEach(function (h) { var a = an[h.yt]; if (a && a.ok && h.avg > 0) { var k = h.market === 'us' ? 'us' : 'kr'; tot[k][0] += a.price * h.qty; tot[k][1] += (a.price - h.avg) * h.qty; tot[k][2] += h.avg * h.qty;
+    if (!S.hmk) { var sv = store.get('tn_hold_mk', 'all'); S.hmk = HMK.some(function (q) { return q[0] === sv; }) ? sv : 'all'; }
+    var mk = S.hmk, cnt = { kr: 0, us: 0, crypto: 0 };
+    list.forEach(function (h) { if (cnt[h.market] != null) cnt[h.market]++; });
+    var view = mk === 'all' ? list : list.filter(function (h) { return h.market === mk; });
+    var held = view.filter(function (h) { return +h.qty > 0; }), watch = view.filter(function (h) { return !(+h.qty > 0); });
+    var tot = { kr: [0, 0, 0, 0], us: [0, 0, 0, 0], crypto: [0, 0, 0, 0] };
+    held.forEach(function (h) { var a = an[h.yt]; if (a && a.ok && h.avg > 0 && tot[h.market]) { var k = h.market; tot[k][0] += a.price * h.qty; tot[k][1] += (a.price - h.avg) * h.qty; tot[k][2] += h.avg * h.qty;
       if (a.chg != null) tot[k][3] += a.price * h.qty * (1 - 1 / (1 + a.chg / 100)); } });
     var sumRow = function (k, label) {
-      var t = tot[k]; if (!t[0]) return '';
+      var t = tot[k], u = k === 'us' ? 'us' : 'kr'; if (!t[0]) return '';
       var base = t[0] - t[3];
-      return '<div class="sumrow"><span>' + label + '</span><strong data-roll="sum:' + k + '">' + amt(k, t[0]).replace('+', '') + '</strong><b class="' + tone(t[1]) + '" data-roll="sumpl:' + k + '">' + amt(k, t[1]) + ' (' + pct(t[2] ? t[1] / t[2] * 100 : 0) + ')</b></div>' +
-        (t[3] ? '<div class="sumday"><span>오늘</span><b class="' + tone(t[3]) + '">' + amt(k, t[3]) + ' (' + pct(base ? t[3] / base * 100 : 0) + ')</b></div>' : '');
+      return '<div class="sumrow"><span>' + label + '</span><strong data-roll="sum:' + k + '">' + amt(u, t[0]).replace('+', '') + '</strong><b class="' + tone(t[1]) + '" data-roll="sumpl:' + k + '">' + amt(u, t[1]) + ' (' + pct(t[2] ? t[1] / t[2] * 100 : 0) + ')</b></div>' +
+        (t[3] ? '<div class="sumday"><span>오늘</span><b class="' + tone(t[3]) + '">' + amt(u, t[3]) + ' (' + pct(base ? t[3] / base * 100 : 0) + ')</b></div>' : '');
     };
-    var sum = tot.kr[0] || tot.us[0] ? '<section class="card sumcard"><h2 style="font-size:15px">내 평가 금액</h2>' + sumRow('kr', '원화') + sumRow('us', '달러') + '</section>' : '';
+    var sum = tot.kr[0] || tot.us[0] || tot.crypto[0] ? '<section class="card sumcard"><h2 style="font-size:15px">내 평가 금액</h2>' + sumRow('kr', '국장') + sumRow('us', '미장') + sumRow('crypto', '코인') + '</section>' : '';
     var card = function (h) { return holdCard(h, an[h.yt], prob, NW[h.yt]); };
-    var body = !list.length ? emptyState(ICON.empty, '아직 넣은 종목이 없어요', '가진 종목은 수량과 평균 단가를, 궁금한 종목은 이름만 넣어 보세요. 점수·뉴스·가격 알림을 한곳에서 볼 수 있어요.', '<a class="btn" href="#/hold/add">+ 종목 추가</a>')
-      : (S.han && S.han.err && !D ? '<p class="info">분석을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</p>' : '') + sum +
-        (held.length ? '<h2 class="grp">보유 <span>' + held.length + '</span></h2>' + held.map(card).join('') : '') +
+    var mtabs = list.length ? '<div class="seg four hmtabs" role="tablist" aria-label="시장">' + HMK.map(function (q) {
+      var n = q[0] === 'all' ? list.length : cnt[q[0]], on = q[0] === mk;
+      return '<button role="tab" data-act="hmk" data-v="' + q[0] + '" class="' + (on ? 'on' : '') + '" aria-selected="' + on + '">' + q[1] + ' <small>' + n + '</small></button>';
+    }).join('') + '</div>' : '';
+    var groups = mk === 'all'
+      ? ['kr', 'us', 'crypto'].filter(function (k) { return cnt[k]; }).map(function (k) {
+          var xs = view.filter(function (h) { return h.market === k; }), hs = xs.filter(function (h) { return +h.qty > 0; }), ws = xs.filter(function (h) { return !(+h.qty > 0); });
+          return '<h2 class="grp">' + MARKET[k] + ' <span>' + xs.length + '</span>' + (ws.length ? '<small>보유 ' + hs.length + ' · 관심 ' + ws.length + '</small>' : '') + '</h2>' + hs.concat(ws).map(card).join('');
+        }).join('')
+      : (held.length ? '<h2 class="grp">보유 <span>' + held.length + '</span></h2>' + held.map(card).join('') : '') +
         (watch.length ? '<h2 class="grp">관심 <span>' + watch.length + '</span><small>수량 없이 넣은 종목</small></h2>' + watch.map(card).join('') : '') +
+        (!view.length ? '<p class="empty">' + MARKET[mk] + ' 종목이 아직 없어요. 위의 \'+ 종목 추가\'로 넣어 보세요.</p>' : '');
+    var body = !list.length ? emptyState(ICON.empty, '아직 넣은 종목이 없어요', '가진 종목은 수량과 평균 단가를, 궁금한 종목은 이름만 넣어 보세요. 점수·뉴스·가격 알림을 한곳에서 볼 수 있어요.', '<a class="btn" href="#/hold/add">+ 종목 추가</a>')
+      : (S.han && S.han.err && !D ? '<p class="info">분석을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</p>' : '') + sum + holdGlance(view, an, mk) + issueCard(view, an, NW) + groups +
         '<section class="card"><details' + (S.hindOpen ? ' open' : '') + '><summary class="dsum">확률 계산에 쓸 지표 <small>' + sel.length + '개 선택</small></summary>' +
         '<p class="small" style="margin:8px 0 0">고른 지표가 지금과 같았던 날을 과거에서 찾아, 며칠 뒤 실제로 오른 비율을 보여 줘요. 많이 고를수록 비슷한 날이 줄어요.</p>' + chips + '</details></section>';
     return top('<span style="font-size:18px;font-weight:700">내 보유</span>', '<a class="btn small-btn" href="#/hold/add">+ 종목 추가</a>') + demoBar() +
-      '<main class="page">' + brokerBar() + issueCard(list, an, NW) + body +
+      '<main class="page">' + brokerBar() + mtabs + body +
       paMeter() + '<p class="foot-note">점수와 원칙 점검은 지난 데이터로 계산한 참고 지표예요. 사거나 팔라는 뜻이 아니에요. 국장 시세는 15~20분 늦을 수 있어요. 오른 비율은 같은 시장 종목들의 최근 5년 일봉에서 지표 상태가 지금과 같았던 날 이후의 실제 결과이고, 앞으로를 보장하지 않아요. ' + (session() ? '로그인해서 수량과 단가도 계정에 저장 중이에요.' : '수량과 단가는 이 휴대폰에만 저장되고, 서버에는 종목 코드만 보내요.') + '</p></main>' + menu('hold');
   }
   var SRC_TAG = { toss: '토스 자동', upbit: '업비트 자동', binance: '바이낸스 자동', coin: '거래소 자동' };
@@ -1503,7 +1533,7 @@
     var hasK = F.some(function (x) { return x.key === 'K200N'; });
     var hasE = F.some(function (x) { return x.key === 'EWY'; });
     return '<div class="futpanel">' + (U ? '<p class="fus">' + usLine() + '</p>' : '') + rows + (hasK ? '' : '<p class="small">' + (hasE ? '코스피200 야간선물을 받지 못해, 미국에 상장된 한국 주식 ETF(EWY)로 밤사이 흐름을 대신 보여 드려요.' : '코스피200 야간선물을 지금 받지 못했어요.') + '</p>') +
-      '<a class="fnight" href="#/night"><b>국장 종목 밤 시세</b><span>' + (krxOpen() ? '바이낸스 선물로 보기' : '삼성전자·SK하이닉스 등 · 바이낸스 선물') + '</span><em aria-hidden="true">›</em></a>' +
+      '<a class="fnight" href="#/night"><b>24시간 시세</b><span>국장 · 미장 · 코인 · 장이 닫혀도 보기</span><em aria-hidden="true">›</em></a>' +
       '<p class="small">' + esc(S.fut.note || '') + ' · 5분마다 새로 받아요. 투자 판단은 증권사 앱 시세로 확인하세요.</p></div>' + bar;
   }
   function loadFut() {
@@ -1513,9 +1543,10 @@
     }).catch(function () {});
   }
 
-  // ---------- 국장 밤 시세 (바이낸스의 한국 주식 무기한 선물 · 우리 서버 kr-night를 거쳐 받아요) ----------
-  // 국장이 닫힌 동안에도 24시간 거래되는 선물 가격으로 '장 마감 뒤 얼마나 움직였는지'를 보여 줘요. 원화 가격은 어림값이에요.
+  // ---------- 24시간 시세 (국장·미장: 바이낸스 주식 무기한 선물 · 우리 서버 kr-night 경유 / 코인: 업비트) ----------
+  // 국장·미장이 닫힌 동안에도 24시간 거래되는 선물 가격으로 '장 마감 뒤 얼마나 움직였는지'를 보여 줘요. 국장 원화 가격은 어림값이에요.
   var NIGHT_CODES = ['005930', '000660', '005380', '009150', '042700', '066570', '035420', '069500'];
+  var COIN24 = ['BTC', 'ETH', 'XRP', 'SOL', 'DOGE', 'ADA'];
   function krxOpen() {                    // 지금 국장 정규장 시간인지 (휴장일은 서버가 알려 준 값으로 보정)
     var d = S.night && S.night.data;
     if (d && Date.now() - (S.night.at || 0) < 180000) return !!d.open;
@@ -1524,25 +1555,75 @@
     var mins = (+p.hour % 24) * 60 + (+p.minute);
     return p.weekday !== 'Sat' && p.weekday !== 'Sun' && mins >= 540 && mins < 930;
   }
-  function nightUrl(c) { return CFG.supabaseUrl.replace(/\/$/, '') + '/functions/v1/kr-night?forceFunctionRegion=ap-northeast-2' + (c ? '&c=' + c : ''); }
-  function loadNight(c) {
+  function usHoldTk() { return holds().filter(function (h) { return h.market === 'us' && h.yt; }).map(function (h) { return h.yt; }).slice(0, 10); }
+  function nightUrl(key) {                // key: 없음=국장 목록 · '@us'=미장 목록 · '005930'=국장 하나 · 'us-NVDA'=미장 하나
+    var b = CFG.supabaseUrl.replace(/\/$/, '') + '/functions/v1/kr-night?forceFunctionRegion=ap-northeast-2';
+    if (!key) return b;
+    if (key === '@us') { var x = usHoldTk(); return b + '&mk=us' + (x.length ? '&x=' + encodeURIComponent(x.join(',')) : ''); }
+    if (/^us-/.test(key)) return b + '&us=' + encodeURIComponent(key.slice(3));
+    return b + '&c=' + key;
+  }
+  function nightRerender(ch) {
+    var p = route().p;
+    if (p === 'night' || (ch && !S.hedit && (p === 'home' || p === 'alert' || p === 'hold'))) chartRender();
+  }
+  function loadNight(key) {
     if (!LIVE || !window.fetch || document.visibilityState === 'hidden') return;
     S.nightX = S.nightX || {};
-    var N = c ? (S.nightX[c] || (S.nightX[c] = {})) : (S.night || (S.night = {}));
+    var N = key ? (S.nightX[key] || (S.nightX[key] = {})) : (S.night || (S.night = {}));
     if (N.busy || Date.now() - (N.at || 0) < 20000) return;
     N.busy = true;
-    fetch(nightUrl(c), { headers: { apikey: CFG.supabaseKey }, cache: 'no-store' })
+    fetch(nightUrl(key), { headers: { apikey: CFG.supabaseKey }, cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('kr-night ' + r.status); return r.json(); })
       .then(function (j) { if (j && !j.error && (j.items || j.item)) { N.data = j; N.err = false; } else N.err = true; })
       .catch(function () { N.err = true; })
       .then(function () {
         N.busy = false; N.at = Date.now();
-        var d = N.data, sig = d ? JSON.stringify((d.items || [d.item]).map(function (x) { return [x.c, x.est]; })) + d.open : 'x' + N.err, ch = sig !== N.sig, p = route().p;
+        var d = N.data, sig = d ? JSON.stringify((d.items || [d.item]).map(function (x) { return [x.c, x.est]; })) + d.open : 'x' + N.err, ch = sig !== N.sig;
         N.sig = sig;
-        if (p === 'night' || (ch && !S.hedit && (p === 'home' || p === 'alert' || p === 'hold'))) chartRender();
+        nightRerender(ch);
       });
   }
+  // 코인: 업비트 공개 시세를 휴대폰에서 바로 (지금 가격은 20초마다 · 24시간 그래프는 5분마다)
+  function coinList() {
+    var mine = holds().filter(function (h) { return h.market === 'crypto' && upbitMkt(h.yt); }).map(function (h) { return h.yt.split('-')[0]; });
+    var out = [];
+    COIN24.concat(mine).forEach(function (c) { if (out.indexOf(c) < 0) out.push(c); });
+    return out.slice(0, 20);
+  }
+  function loadCoin24() {
+    if (!LIVE || !window.fetch || document.visibilityState === 'hidden') return;
+    var Cn = S.coin24 || (S.coin24 = { sp: {} }), list = coinList();
+    if (Cn.busy || Date.now() - (Cn.at || 0) < 20000) return;
+    Cn.busy = true;
+    var get = function (cs) { return fetch(UPBIT.replace('candles/', '') + 'ticker?markets=' + cs.map(function (c) { return 'KRW-' + c; }).join(','), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('upbit ' + r.status); return r.json(); }); };
+    get(list).catch(function () { return get(COIN24); })                 // 상장 폐지된 코인이 섞여 있으면 기본 코인만
+      .then(function (xs) { Cn.tk = {}; (xs || []).forEach(function (x) { Cn.tk[x.market.slice(4)] = x; }); Cn.err = false; })
+      .catch(function () { Cn.err = true; })
+      .then(function () {
+        Cn.busy = false; Cn.at = Date.now(); nightRerender(true);
+        if (Date.now() - (Cn.spAt || 0) < 300000 || Cn.spBusy) return;
+        Cn.spBusy = true; Cn.spAt = Date.now();
+        Object.keys(Cn.tk || {}).reduce(function (pr, c) {                // 한 번에 몰리지 않게 하나씩
+          return pr.then(function () {
+            return fetch(UPBIT + 'minutes/60?market=KRW-' + c + '&count=25', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : []; })
+              .then(function (ks) { var pts = upbitPts(ks); if (pts.length > 1) Cn.sp[c] = pts; }).catch(function () {})
+              .then(function () { return new Promise(function (ok) { setTimeout(ok, 150); }); });
+          });
+        }, Promise.resolve()).then(function () { Cn.spBusy = false; if (route().p === 'night') chartRender(); });
+      });
+  }
+  function coinItem(c) {                  // 업비트 시세 → 목록 한 줄 값 (24시간 전 대비가 있으면 그걸로)
+    var Cn = S.coin24 || {}, x = Cn.tk && Cn.tk[c];
+    if (!x) return null;
+    var sp = (Cn.sp || {})[c], p0 = sp && sp.length > 1 ? sp[0][1] : null;
+    return { c: c, n: (holds().filter(function (h) { return h.yt === c + '-KRW'; })[0] || {}).name || COIN_KO[c] || c, est: x.trade_price,
+      chg: p0 ? (x.trade_price / p0 - 1) * 100 : x.signed_change_rate * 100, by24: !!p0, sp: sp ? sp.map(function (q) { return q[1]; }) : null,
+      hi: x.high_price, lo: x.low_price, vol: x.acc_trade_price_24h, day: x.signed_change_rate * 100 };
+  }
+  var COIN_KO = { BTC: '비트코인', ETH: '이더리움', XRP: '리플', SOL: '솔라나', DOGE: '도지코인', ADA: '에이다' };
   function nightName(x) { return x.c === '069500' ? '코스피200 (KODEX 200)' : x.n; }
+  function usName(x) { var h = holds().filter(function (q) { return q.market === 'us' && q.yt && q.yt.replace(/[^A-Z0-9]/gi, '').toUpperCase() === x.c; })[0]; return x.n === x.c && h ? h.name : x.n; }
   function ymdLabel(s) { return s ? (+String(s).slice(4, 6)) + '/' + (+String(s).slice(6, 8)) : ''; }
   function secHm(t) { return hm(new Date(t * 1000).toISOString()); }
   function nightItem(c) { var d = S.night && S.night.data; return d && d.items ? d.items.filter(function (x) { return x.c === c; })[0] : null; }
@@ -1555,75 +1636,124 @@
     return '<a class="nline" href="#/night/' + c + '"><span class="nl"><b><i class="sdot ext"></i>밤 시세</b><small>바이낸스 선물 · ' + secHm(x.t) + '</small></span>' +
       '<span class="nv"><b>≈' + money('kr', x.est) + ' <i class="' + tone(x.chg) + '">' + pct(x.chg) + '</i></b><small>' + (pl != null ? '평단 대비 <i class="' + tone(pl) + '">' + pct(pl) + '</i>' : '장 마감 뒤 · 어림값') + '</small></span><em aria-hidden="true">›</em></a>';
   }
-  function nightNote() {
+  function nightNote(mk) {
+    if (mk === 'crypto') return '<p class="foot-note">코인 가격은 업비트 원화 시세예요. 투자 참고용이에요.</p>';
     return '<p class="foot-note">바이낸스 무기한 선물은 실제 주식이 아니라 주가를 따라 움직이는 파생상품이에요. 이 앱은 가격만 보여 주고 거래·주문 기능은 없어요. ' +
-      '원화 가격은 \'국장 종가 × 장 마감 뒤 선물 가격 변화율\'로 어림한 값이라 환율 변동이 빠져 있고, 다음 날 시초가와 다를 수 있어요. 바이낸스에 있는 국장 종목만 볼 수 있어요. 투자 참고용이에요.</p>';
+      (mk === 'us' ? '미장은 달러 가격 그대로이고, 실제 프리·애프터마켓 가격과 조금 다를 수 있어요. ' : '국장 원화 가격은 \'국장 종가 × 장 마감 뒤 선물 가격 변화율\'로 어림한 값이라 환율 변동이 빠져 있고, 다음 날 시초가와 다를 수 있어요. ') +
+      '바이낸스에 있는 종목만 볼 수 있어요. 투자 참고용이에요.</p>';
   }
   function nightBack(href, title) {
     return top('<span style="display:flex;align-items:center;gap:2px"><a class="icon-btn" href="' + href + '" aria-label="뒤로">' + ICON.back + '</a><span style="font-size:16px;font-weight:700">' + esc(title) + '</span></span>');
   }
   function myKrHolds() { var o = {}; holds().forEach(function (h) { var c = krCode(h.yt) || (h.market === 'kr' ? h.code : null); if (c && !o[c]) o[c] = h; }); return o; }
-  function pageNight() {
-    loadNight();
-    var N = S.night || {}, d = N.data, mine = myKrHolds(), U = usNow(), open = !!(d && d.open);
-    var rank = function (x) { return x.c === '069500' ? 0 : mine[x.c] ? 1 : 2; };
-    var xs = d && d.items ? d.items.slice().sort(function (a, b) { return rank(a) - rank(b); }) : [];
-    var intro = '<section class="card"><p class="small" style="margin:0">' + (open
-      ? '지금은 국장 정규장이에요. 정규장 시세는 종목 화면의 네이버 실시간 차트로 보세요. 아래는 바이낸스 선물로 본 어제 종가 뒤 흐름이에요.'
-      : '국장이 닫힌 동안에도 바이낸스에서 24시간 거래되는 <b>한국 주식 무기한 선물</b> 가격으로, 장 마감 뒤 얼마나 움직였는지 보여 줘요. 누르면 차트를 볼 수 있어요.') + '</p>' +
-      (U ? '<p class="small nus">' + usLine() + '</p>' : '') + '</section>';
-    var rows = !d ? (N.err ? '<p class="empty">지금 밤 시세를 받지 못했어요. 잠시 뒤 다시 열어 주세요.</p>' : '<div class="sk-lines" aria-hidden="true"><i class="sk w70"></i><i class="sk w40"></i><i class="sk w70"></i></div>')
-      : '<div class="nrows">' + xs.map(function (x) {
-        return '<a class="nrow" href="#/night/' + x.c + '"><div><b>' + esc(nightName(x)) + (mine[x.c] ? ' <i class="ev">보유</i>' : '') + '</b><small>종가 ' + money('kr', x.close) + ' · ' + ymdLabel(x.day) + '</small></div>' +
-          spark(x.sp, x.chg >= 0) + '<div class="fv"><b>≈' + money('kr', x.est) + '</b><small class="' + tone(x.chg) + '">' + pct(x.chg) + '</small></div></a>';
-      }).join('') + '</div>';
-    return nightBack('#/', '국장 밤 시세') + '<main class="page">' + intro +
-      '<section class="card"><div class="line"><h2 style="font-size:15px">' + (open ? '어제 종가 대비' : '장 마감 뒤 움직임') + '</h2><span class="small">' + (d ? hm(new Date(d.at).toISOString()) + ' 기준 · 20초마다' : '') + '</span></div>' + rows + '</section>' +
-      nightNote() + '</main>' + menu('home');
+  function nrow(href, name, sub, sp, est, chg, m, pre) {
+    return '<a class="nrow" href="' + href + '"><div><b>' + esc(name) + '</b><small>' + sub + '</small></div>' + (sp && sp.length > 1 ? spark(sp, chg >= 0) : '<span></span>') +
+      '<div class="fv"><b>' + (pre || '') + money(m, est) + '</b><small class="' + tone(chg) + '">' + pct(chg) + '</small></div></a>';
   }
-  function nightChart(d, avg) {           // 장 마감(15:30)부터 지금까지 원화 어림값 · 점선: 국장 종가 · 내 평단
-    var P = d.pts || [], x = d.item, n = P.length;
+  var N24_TABS = [['kr', '국장'], ['us', '미장'], ['crypto', '코인']];
+  function pageNight() {
+    if (!S.n24) { var sv = store.get('tn_n24', 'kr'); S.n24 = N24_TABS.some(function (q) { return q[0] === sv; }) ? sv : 'kr'; }
+    var tab = S.n24, U = usNow(), rows = '', head = '', intro = '';
+    var loading = '<div class="sk-lines" aria-hidden="true"><i class="sk w70"></i><i class="sk w40"></i><i class="sk w70"></i></div>', fail = '<p class="empty">지금 시세를 받지 못했어요. 잠시 뒤 다시 열어 주세요.</p>';
+    if (tab === 'kr') {
+      loadNight();
+      var N = S.night || {}, d = N.data, open = !!(d && d.open);
+      intro = open ? '지금은 국장 정규장이에요. 정규장 시세는 종목 화면의 네이버 실시간 차트로 보세요. 아래는 바이낸스 선물로 본 어제 종가 뒤 흐름이에요.'
+        : '국장이 닫힌 동안에도 바이낸스에서 24시간 거래되는 <b>한국 주식 무기한 선물</b> 가격으로, 장 마감 뒤 얼마나 움직였는지 보여 줘요. 누르면 차트를 볼 수 있어요.';
+      head = (open ? '어제 종가 대비' : '장 마감 뒤 움직임') + '</h2><span class="small">' + (d ? hm(new Date(d.at).toISOString()) + ' 기준 · 20초마다' : '');
+      rows = !d ? (N.err ? fail : loading) : d.items.map(function (x) { return nrow('#/night/' + x.c, nightName(x), '종가 ' + money('kr', x.close) + ' · ' + ymdLabel(x.day), x.sp, x.est, x.chg, 'kr', '≈'); }).join('');
+    } else if (tab === 'us') {
+      loadNight('@us');
+      var M = (S.nightX || {})['@us'] || {}, du = M.data, uo = !!(du && du.open);
+      intro = uo ? '지금은 미국 정규장이에요. 아래는 바이낸스 선물로 본 어제 종가 뒤 흐름이에요.'
+        : '미국 정규장이 닫힌 동안(프리·애프터마켓·주말)에도 바이낸스에서 24시간 거래되는 <b>미국 주식 무기한 선물</b> 가격이에요. 정규장 마감(뉴욕 16:00) 뒤 얼마나 움직였는지 보여 줘요.';
+      head = (uo ? '어제 종가 대비' : '정규장 마감 뒤 움직임') + '</h2><span class="small">' + (du ? hm(new Date(du.at).toISOString()) + ' 기준 · 20초마다' : '');
+      rows = !du ? (M.err ? fail : loading) : du.items.map(function (x) { return nrow('#/night/us-' + x.c, usName(x), '마감 때 ' + money('us', x.close) + ' · ' + ymdLabel(x.day), x.sp, x.est, x.chg, 'us'); }).join('');
+    } else {
+      loadCoin24();
+      var Cn = S.coin24 || {}, xs = coinList().map(coinItem).filter(Boolean), by24 = xs.some(function (x) { return x.by24; });
+      intro = '코인은 24시간 쉬지 않고 거래돼요. <b>업비트 원화 시세</b>로 지난 24시간 움직임을 보여 줘요.';
+      head = (by24 ? '24시간 전 대비' : '오늘 9시 대비') + '</h2><span class="small">' + (Cn.at ? hm(new Date(Cn.at).toISOString()) + ' 기준 · 20초마다' : '');
+      rows = !xs.length ? (Cn.err ? fail : loading) : xs.map(function (x) { return nrow('#/night/c-' + x.c, x.n, '24시간 거래대금 ' + Math.round(x.vol / 1e8).toLocaleString('ko-KR') + '억원', x.sp, x.est, x.chg, 'crypto'); }).join('');
+    }
+    var tabs = '<div class="seg seg3 n24tabs" role="tablist" aria-label="시장">' + N24_TABS.map(function (q) {
+      return '<button role="tab" data-act="n24" data-v="' + q[0] + '" class="' + (q[0] === tab ? 'on' : '') + '" aria-selected="' + (q[0] === tab) + '">' + q[1] + '</button>';
+    }).join('') + '</div>';
+    return nightBack('#/', '24시간 시세') + '<main class="page">' + tabs +
+      '<section class="card"><p class="small" style="margin:0">' + intro + '</p>' + (U && tab !== 'crypto' ? '<p class="small nus">' + usLine() + '</p>' : '') + '</section>' +
+      '<section class="card"><div class="line"><h2 style="font-size:15px">' + head + '</span></div><div class="nrows">' + rows + '</div></section>' +
+      nightNote(tab) + '</main>' + menu('home');
+  }
+  function nightChart(P, o) {             // 24시간 시세 차트: 점선 = 기준가(장 마감 때 · 24시간 전) · 내 평단
+    var n = P.length, m = o.m, avg = o.avg;
     if (n < 2) return '';
     var W = 340, H = 180, T = 10, B = 22;
-    var ys = P.map(function (q) { return q[1]; }).concat([x.close]), lo0 = Math.min.apply(null, ys), hi0 = Math.max.apply(null, ys);
+    var ys = P.map(function (q) { return q[1]; }).concat([o.ref]), lo0 = Math.min.apply(null, ys), hi0 = Math.max.apply(null, ys);
     var showAvg = avg > 0 && avg > lo0 * 0.85 && avg < hi0 * 1.15;           // 평단이 너무 멀면 선은 빼고 글자로만
     if (showAvg) ys.push(avg);
     var lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys), pad = (hi - lo) * 0.08 || hi * 0.01 || 1; lo -= pad; hi += pad;
     var X = function (i) { return (i / (n - 1) * (W - 2) + 1).toFixed(1); }, Y = function (v) { return (T + (hi - v) / (hi - lo) * (H - T - B)).toFixed(1); };
-    var up = P[n - 1][1] >= x.close, cls = up ? 'red' : 'blue';
+    var up = P[n - 1][1] >= o.ref, cls = up ? 'red' : 'blue';
     var line = P.map(function (q, i) { return (i ? 'L' : 'M') + X(i) + ',' + Y(q[1]); }).join('');
     var area = line + 'L' + X(n - 1) + ',' + (H - B) + 'L' + X(0) + ',' + (H - B) + 'Z';
-    var lines = '<line class="lvl ink" x1="0" x2="' + W + '" y1="' + Y(x.close) + '" y2="' + Y(x.close) + '"/>' + (showAvg ? '<line class="lvl red" x1="0" x2="' + W + '" y1="' + Y(avg) + '" y2="' + Y(avg) + '"/>' : '');
+    var lines = '<line class="lvl ink" x1="0" x2="' + W + '" y1="' + Y(o.ref) + '" y2="' + Y(o.ref) + '"/>' + (showAvg ? '<line class="lvl red" x1="0" x2="' + W + '" y1="' + Y(avg) + '" y2="' + Y(avg) + '"/>' : '');
     var xl = [0, Math.floor((n - 1) / 2), n - 1].map(function (i, k) { return '<text x="' + X(i) + '" y="' + (H - 6) + '" text-anchor="' + (k === 0 ? 'start' : k === 2 ? 'end' : 'middle') + '">' + esc(tfLabel('n', P[i][0])) + '</text>'; }).join('');
-    S.chartPts = { pts: P, tf: 'n', m: 'kr', W: W, n: n };
-    var every = d.tf === '5m' ? '5분' : d.tf === '15m' ? '15분' : '30분';
-    return '<div class="chart" data-chart="1"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="장 마감 뒤 밤 시세 차트">' +
+    S.chartPts = { pts: P, tf: 'n', m: m, W: W, n: n };
+    return '<div class="chart" data-chart="1"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="24시간 시세 차트">' +
       '<defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="cg0 ' + cls + '"/><stop offset="1" class="cg1"/></linearGradient></defs>' +
       lines + '<path class="carea" d="' + area + '" fill="url(#cg)"/><path class="cline ' + cls + '" d="' + line + '"/><g class="cx">' + xl + '</g>' +
       '<line class="cscrub" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" style="display:none"/></svg><div class="ctip" style="display:none"></div></div>' +
-      '<div class="clegend"><span class="ink"><i></i>국장 종가 <b>' + money('kr', x.close) + '</b></span>' + (avg > 0 ? '<span class="red"><i></i>내 평단 <b>' + money('kr', avg) + '</b>' + (showAvg ? '' : ' <small>(화면 밖)</small>') + '</span>' : '') + '</div>' +
-      '<p class="small cnote"><b class="livetag">실시간</b> 바이낸스 선물 · ' + every + '마다 한 점 · 20초마다 새로 받아요 · 차트를 누르면 그때 가격</p>';
+      '<div class="clegend"><span class="ink"><i></i>' + o.refName + ' <b>' + money(m, o.ref) + '</b></span>' + (avg > 0 ? '<span class="red"><i></i>내 평단 <b>' + money(m, avg) + '</b>' + (showAvg ? '' : ' <small>(화면 밖)</small>') + '</span>' : '') + '</div>' +
+      '<p class="small cnote"><b class="livetag">실시간</b> ' + o.note + ' · 차트를 누르면 그때 가격</p>';
   }
-  function pageNightOne(c) {
-    if (NIGHT_CODES.indexOf(c) < 0) return nightBack('#/night', '국장 밤 시세') + '<main class="page"><p class="empty">이 종목은 바이낸스에 밤 시세가 없어요.</p><a class="btn ghost" href="#/night">목록 보기</a></main>' + menu('home');
-    loadNight(c);
-    var N = (S.nightX || {})[c] || {}, d = N.data, x = d && d.item;
-    if (!x) return nightBack('#/night', '국장 밤 시세') + '<main class="page">' + (N.err ? '<p class="empty">지금 밤 시세를 받지 못했어요. 잠시 뒤 다시 열어 주세요.</p>' : '<div class="chart sk-chart" aria-hidden="true"><i class="sk"></i></div>') + '</main>' + menu('home');
-    var h = myKrHolds()[c], avg = h && +h.avg > 0 ? +h.avg : null, pl = avg ? (x.est / avg - 1) * 100 : null;
-    var out = '<section class="card"><div class="name" style="font-size:12px;font-weight:400;color:var(--mut)">' + (d.open ? '국장 정규장 중 · 바이낸스 선물 기준' : '국장 마감 뒤 · 바이낸스 선물 기준') + '</div>' +
-      '<h1 style="margin:0;font-size:22px">' + esc(nightName(x)) + '</h1>' +
-      '<div class="big-price"><strong>≈' + money('kr', x.est) + '</strong><span class="' + tone(x.chg) + '">' + ymdLabel(x.day) + ' 종가보다 ' + pct(x.chg) + '</span></div>' + nightChart(d, avg) + '</section>';
+  function holdOf(pred) { return holds().filter(pred)[0] || null; }
+  function pageNightOne(id) {
+    var bad = function (t) { return nightBack('#/night', '24시간 시세') + '<main class="page"><p class="empty">' + t + '</p><a class="btn ghost" href="#/night">목록 보기</a></main>' + menu('home'); };
+    var wait = function (err) { return nightBack('#/night', '24시간 시세') + '<main class="page">' + (err ? '<p class="empty">지금 시세를 받지 못했어요. 잠시 뒤 다시 열어 주세요.</p>' : '<div class="chart sk-chart" aria-hidden="true"><i class="sk"></i></div>') + '</main>' + menu('home'); };
+    var line = function (a, b, cls) { return '<div class="line"><span>' + a + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + b + '</b></div>'; };
+    var plLine = function (m, est, avg) { var pl = (est / avg - 1) * 100; return line('내 평단 대비 <small class="small">' + money(m, avg) + '</small>', pct(pl), tone(pl)); };
+    var head = function (sub, name, big, chgTxt, chg) {
+      return '<section class="card"><div class="name" style="font-size:12px;font-weight:400;color:var(--mut)">' + sub + '</div><h1 style="margin:0;font-size:22px">' + esc(name) + '</h1>' +
+        '<div class="big-price"><strong>' + big + '</strong><span class="' + tone(chg) + '">' + chgTxt + ' ' + pct(chg) + '</span></div>';
+    };
+    var out;
+    if (/^c-/.test(id)) {                                                 // 코인 (업비트)
+      var c = id.slice(2).toUpperCase(), yt = c + '-KRW';
+      if (!/^[A-Z0-9]{2,12}$/.test(c)) return bad('이 코인은 볼 수 없어요.');
+      var a = { market: 'crypto', yt: yt };
+      setTimeout(function () { liveChart(a); loadCoin24(); }, 0);
+      var L = liveOf(a), x = coinItem(c), P = L && L.m;
+      if (!P || P.length < 2) return wait(L && L.off);
+      var hc = holdOf(function (h) { return h.yt === yt; }), avgC = hc && +hc.avg > 0 ? +hc.avg : null, last = P[P.length - 1][1], ref = P[0][1];
+      var hiC = Math.max.apply(null, P.map(function (q) { return q[1]; })), loC = Math.min.apply(null, P.map(function (q) { return q[1]; }));
+      out = head('코인 · 업비트 원화 시세', (x && x.n) || COIN_KO[c] || c, money('crypto', last), '24시간 전보다', (last / ref - 1) * 100) +
+        nightChart(P, { m: 'crypto', ref: ref, refName: '24시간 전', avg: avgC, note: '업비트 시세 · 10분마다 한 점 · 10초마다 새로 받아요' }) + '</section>' +
+        '<section class="card"><div class="ilist">' + line('24시간 최고', money('crypto', hiC), 'red') + line('24시간 최저', money('crypto', loC), 'blue') +
+        (x ? line('오늘 9시 대비', pct(x.day), tone(x.day)) + line('24시간 거래대금', (x.vol / 1e8).toLocaleString('ko-KR', { maximumFractionDigits: 0 }) + '억원') : '') +
+        (avgC ? plLine('crypto', last, avgC) : '') + '</div></section>';
+      return nightBack('#/night/crypto', '24시간 시세') + '<main class="page">' + out + nightNote('crypto') + '<a class="btn ghost" href="#/night/crypto">다른 코인 보기</a></main>' + menu('home');
+    }
+    var us = /^us-/.test(id), key = us ? 'us-' + id.slice(3).toUpperCase().replace(/[^A-Z0-9]/g, '') : id;
+    if (!us && NIGHT_CODES.indexOf(id) < 0) return bad('이 종목은 바이낸스에 24시간 시세가 없어요.');
+    loadNight(key);
+    var N = (S.nightX || {})[key] || {}, d = N.data, it = d && d.item;
+    if (!it) return wait(N.err);
+    var m = us ? 'us' : 'kr', h = us ? holdOf(function (q) { return q.market === 'us' && q.yt && q.yt.replace(/[^A-Z0-9]/gi, '').toUpperCase() === it.c; }) : myKrHolds()[id];
+    var avg = h && +h.avg > 0 ? +h.avg : null, every = d.tf === '5m' ? '5분' : d.tf === '15m' ? '15분' : '30분';
+    var refName = us ? (d.open ? '어제 마감 때' : '정규장 마감 때') : '국장 종가';
+    out = head((us ? (d.open ? '미국 정규장 중' : '미국 정규장 마감 뒤') : (d.open ? '국장 정규장 중' : '국장 마감 뒤')) + ' · 바이낸스 선물 기준', us ? usName(it) : nightName(it),
+        (us ? '' : '≈') + money(m, it.est), ymdLabel(it.day) + (us ? ' 마감 때보다' : ' 종가보다'), it.chg) +
+      nightChart(d.pts || [], { m: m, ref: it.close, refName: refName, avg: avg, note: '바이낸스 선물 · ' + every + '마다 한 점 · 20초마다 새로 받아요' }) + '</section>';
     out += '<section class="card"><div class="ilist">' +
-      '<div class="line"><span>국장 종가 <small class="small">' + ymdLabel(x.day) + ' 15:30</small></span><b>' + money('kr', x.close) + '</b></div>' +
-      '<div class="line"><span>장 마감 뒤 최고 <small class="small">어림값</small></span><b class="red">≈' + money('kr', x.hi) + '</b></div>' +
-      '<div class="line"><span>장 마감 뒤 최저 <small class="small">어림값</small></span><b class="blue">≈' + money('kr', x.lo) + '</b></div>' +
-      (pl != null ? '<div class="line"><span>내 평단 대비 <small class="small">' + money('kr', avg) + '</small></span><b class="' + tone(pl) + '">' + pct(pl) + '</b></div>' : '') +
-      '<div class="line"><span>바이낸스 선물 가격 <small class="small">' + esc(x.s) + ' · 달러</small></span><b>$' + (+x.usd).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '</b></div>' +
-      '<div class="line"><span>마지막 값</span><b>' + secHm(x.t) + '</b></div></div>' +
-      (usNow() ? '<p class="small nus">' + usLine() + '</p>' : '') + '</section>';
-    return nightBack('#/night', '밤 시세') + '<main class="page">' + out + nightNote() + '<a class="btn ghost" href="#/night">다른 종목 밤 시세</a></main>' + menu('home');
+      line((us ? '정규장 마감 때 <small class="small">' + ymdLabel(it.day) + ' 뉴욕 16:00</small>' : '국장 종가 <small class="small">' + ymdLabel(it.day) + ' 15:30</small>'), money(m, it.close)) +
+      line('마감 뒤 최고' + (us ? '' : ' <small class="small">어림값</small>'), (us ? '' : '≈') + money(m, it.hi), 'red') +
+      line('마감 뒤 최저' + (us ? '' : ' <small class="small">어림값</small>'), (us ? '' : '≈') + money(m, it.lo), 'blue') +
+      (avg ? plLine(m, it.est, avg) : '') +
+      (us ? '' : line('바이낸스 선물 가격 <small class="small">' + esc(it.s) + ' · 달러</small>', '$' + (+it.usd).toLocaleString('en-US', { maximumFractionDigits: 2 }))) +
+      line('마지막 값', secHm(it.t)) + '</div>' + (usNow() ? '<p class="small nus">' + usLine() + '</p>' : '') + '</section>';
+    var back = us ? '#/night/us' : '#/night/kr';
+    return nightBack(back, '24시간 시세') + '<main class="page">' + out + nightNote(m) + '<a class="btn ghost" href="' + back + '">다른 종목 보기</a></main>' + menu('home');
   }
-
   // ---------- 공지사항 (app/notices.json) ----------
   function loadNotices() {
     if (!window.fetch) return;
@@ -2170,7 +2300,7 @@
       .then(function (r) { if (!r.ok) throw new Error('kr-live ' + r.status); return r.json(); })
       .then(function (j) { if (j && Array.isArray(j.m) && j.m.length > 1) { L.m = j.m; L.src = 'naver'; L.ok = Date.now(); } L.closed = !(j && j.open); L.fail = 0; })
       .catch(function () { L.fail = (L.fail || 0) + 1; if (L.fail >= 3) L.off = true; })
-      .then(function () { L.busy = false; L.at = Date.now(); if (route().p === 'alert' || holdOpenYt() === a.yt) chartRender(); });
+      .then(function () { L.busy = false; L.at = Date.now(); if (route().p === 'alert' || route().p === 'night' || holdOpenYt() === a.yt) chartRender(); });
   }
   function liveChart(a) {
     if (!a || document.visibilityState === 'hidden') return;
@@ -2187,7 +2317,7 @@
     Promise.all([get('minutes/10?market=' + mk + '&count=144'), needH ? get('minutes/60?market=' + mk + '&count=168') : null])
       .then(function (rs) { var m0 = upbitPts(rs[0]); if (m0.length > 1) L.m = m0; if (rs[1]) { var h0 = upbitPts(rs[1]); if (h0.length > 1) L.h = h0; L.hat = now; } L.fail = 0; L.ok = Date.now(); })
       .catch(function () { L.fail = (L.fail || 0) + 1; if (L.fail >= 3) L.off = true; })     // 3번 연속 안 되면 서버 차트만 써요
-      .then(function () { L.busy = false; L.at = Date.now(); if (route().p === 'alert' || holdOpenYt() === a.yt) chartRender(); });
+      .then(function () { L.busy = false; L.at = Date.now(); if (route().p === 'alert' || route().p === 'night' || holdOpenYt() === a.yt) chartRender(); });
   }
   function chartRender() {               // 차트를 훑는 중이면 잠깐 기다렸다가 다시 그림
     if (Date.now() - (S.scrubAt || 0) < 4000) { clearTimeout(chartRender.t); chartRender.t = setTimeout(chartRender, 4000); return; }
@@ -2660,7 +2790,7 @@
     else if (r.p === 'settings') html = pageSettings();
     else if (r.p === 'ind') html = pageInd();
     else if (r.p === 'stats') html = pageStats();
-    else if (r.p === 'night') html = r.id ? pageNightOne(r.id) : pageNight();
+    else if (r.p === 'night') { if (r.id && N24_TABS.some(function (q) { return q[0] === r.id; })) S.n24 = r.id; html = r.id && r.id !== S.n24 ? pageNightOne(r.id) : pageNight(); }
     else html = pageHome();
     var y = window.scrollY, same = render.last === location.hash;
     $app.innerHTML = html;
@@ -3007,6 +3137,9 @@
         } });
       }).catch(function (e) { paErr(e); render(); });
     },
+    hmk: function (t) { S.hmk = t.dataset.v; store.set('tn_hold_mk', S.hmk); S.hopen = null; render(); },
+    hjump: function (t) { var el = document.getElementById('hc-' + t.dataset.v); if (el) el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }); },
+    n24: function (t) { S.n24 = t.dataset.v; store.set('tn_n24', S.n24); location.replace('#/night/' + S.n24); },
     paopen: function (t) { S.paopen = t.dataset.v; S.pakind = 'up'; S.paval = ''; render(); },
     paclose: function () { S.paopen = null; S.paval = ''; render(); },
     pakind: function (t) { S.pakind = t.dataset.v; S.paval = ''; render(); },
@@ -3230,7 +3363,13 @@
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { loadFeed(); loadFut(); } });
   setInterval(loadFut, 60000);
   setInterval(function () {              // 타점 상세 화면을 보는 동안: 코인·국장은 10초마다 실시간, 미장은 1분마다 서버 차트 확인
-    if (document.visibilityState === 'visible' && route().p === 'night') { loadNight(route().id); return; }
+    if (document.visibilityState === 'visible' && route().p === 'night') {
+      var nid = route().id, tb = nid && !N24_TABS.some(function (q) { return q[0] === nid; }) ? null : (S.n24 || 'kr');
+      if (tb === 'kr') loadNight(); else if (tb === 'us') loadNight('@us'); else if (tb === 'crypto') loadCoin24();
+      else if (/^c-/.test(nid)) { liveChart({ market: 'crypto', yt: nid.slice(2).toUpperCase() + '-KRW' }); loadCoin24(); }
+      else loadNight(/^us-/.test(nid) ? 'us-' + nid.slice(3).toUpperCase().replace(/[^A-Z0-9]/g, '') : nid);
+      return;
+    }
     var ho = document.visibilityState === 'visible' && holdOpen();
     if (ho && ho.yt) { liveChart({ market: ho.market, yt: ho.yt }); loadChart(ho.yt); return; }
     if (document.visibilityState !== 'visible' || route().p !== 'alert') return;

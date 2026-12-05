@@ -927,3 +927,19 @@ details.issuecard > summary > span:first-child { display: flex; flex-direction: 
 .hcore .hnight a { color: var(--ink2); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .hcard .hbig { margin: 8px 0 10px; }
 .hcard .hbig .chead { margin-bottom: 2px; }
+/* 보유: 시장별 탭 · 한눈에 보기 */
+.seg.hmtabs { margin: 0 0 12px; }
+.seg.hmtabs button small, .seg.n24tabs button small { font-size: 11.5px; font-weight: 600; color: var(--faint); margin-left: 2px; }
+.seg.hmtabs button.on small { color: var(--mut); }
+.seg.n24tabs { margin: 0 0 12px; }
+.hglance .gsub { margin: 10px 0 2px; font-size: 12.5px; font-weight: 700; color: var(--sub); }
+.hglance .gsub span { color: var(--faint); font-weight: 600; margin-left: 2px; }
+.hglance .grow2 { display: grid; grid-template-columns: minmax(0, 1fr) auto 78px; align-items: center; gap: 10px; width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hglance .grow2:last-child { border-bottom: 0; }
+.hglance .grow2 span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hglance .gn b { font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hglance small { font-size: 11.5px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hglance .gp, .hglance .gl { text-align: right; align-items: flex-end; }
+.hglance .gp b, .hglance .gl b { font-variant-numeric: tabular-nums; font-size: 14px; }
+.hglance small.red, .hglance b.red { color: var(--red-ink); } .hglance small.blue, .hglance b.blue { color: var(--blue-ink); }
+.hcard { scroll-margin-top: 72px; }
