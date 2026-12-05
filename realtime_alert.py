@@ -1334,9 +1334,13 @@ def extra_checks(market, t, cat, d, m, trig, lv, score, now, ctx):
         info["mkt"] = {"st": st, "semi": semi, "crash": crash,
                        "idx": [{"n": x["n"], "st": x["st"], "d1": x["d1"]} for x in R["items"] if semi or x["n"] in mc.MAIN[market]]}
         if st == "down" and guard_on(market, "시장_필터"):
-            kblock.append("시장 하락장")
+            # 2026-12-05 보호 장치 백테스트: 국장·미장은 하락장에서도 8점↑ 강한 신호가 대체로 이익 → 카톡도 앱처럼 약한 신호만 막음
+            #                              코인은 하락장 신호를 전부 막는 쪽이 더 나았음 → 카톡은 계속 전부 막음
             if score < mc.DOWN_MIN_SCORE:
+                kblock.append("하락장이라 강한 신호만")
                 ablock.append("하락장이라 강한 신호만")
+            elif market == "crypto":
+                kblock.append("코인 하락장")
             lines.append("📉 시장 하락장 · 신중하게")
         elif st == "side":
             lines.append("〰️ 시장 횡보장")
