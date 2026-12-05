@@ -43,6 +43,10 @@ import app_bridge
 import holdings
 import market_ctx as mc
 try:
+    import naver_kr                  # 국장 실시간 1분봉 (네이버)
+except ImportError:
+    naver_kr = None
+try:
     import signal_stats
 except ImportError:                               # 파일을 아직 안 올렸으면 건너뜀
     signal_stats = None
@@ -1157,6 +1161,8 @@ def scan_market(market, cats, now, force, state, alerts, stats, card=None, book=
                                 if R else ("예전 필터 " + ("통과" if mkt_ok else "하락장"))))
     hourly = fetch_many(tickers, "60d", "60m")
     minute = fetch_many(tickers, "2d", "1m", prepost=(market == "us" and US_EXT))
+    if market == "kr" and naver_kr is not None:    # 야후 국장은 15~20분 늦어서 오늘 1분봉은 네이버 실시간으로
+        naver_kr.apply(minute, tickers, now, log)
     paused = False
     if book is not None:
         for t in tickers:

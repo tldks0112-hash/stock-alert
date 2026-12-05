@@ -88,6 +88,14 @@ def run(rt, now):
     us = sorted({r["yt"] for r in live if r["market"] == "us"})
     other = sorted({r["yt"] for r in live if r["market"] != "us"})
     data = rt.fetch_many(other, "2d", "5m") if other else {}
+    kr = [t for t in other if t.endswith((".KS", ".KQ"))]
+    if kr:                                   # 국장은 네이버 실시간 1분봉으로 (야후는 15~20분 늦음)
+        try:
+            import naver_kr
+            for t, df in naver_kr.fetch(kr, now).items():
+                data[t] = naver_kr.merge(data.get(t), df)
+        except Exception:
+            pass
     if us:                                   # 미장은 프리·애프터마켓 가격까지
         data.update(rt.fetch_many(us, "2d", "5m", prepost=True))
     hits = []
