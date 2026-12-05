@@ -30,6 +30,7 @@ FUND_KEYS = ("trailingPE", "priceToBook", "returnOnEquity", "debtToEquity", "pro
              "revenueGrowth", "earningsQuarterlyGrowth", "currentRatio", "dividendRate", "trailingAnnualDividendYield",
              "heldPercentInstitutions", "trailingEps", "marketCap")
 FULL_EVERY = timedelta(minutes=15)
+CHART_EVERY = timedelta(hours=2)                        # 보유 종목 일·월 차트 다시 저장하는 간격
 MAX_REQ = 200                                          # 한 번에 분석할 요청 종목 수
 MAX_UNIVERSE = 100                                     # 확률 표에 쓰는 시장별 종목 수
 UA = {"User-Agent": "Mozilla/5.0 (tajeom-note symbols)"}
@@ -797,8 +798,10 @@ def run(rt, book, now):
         by = {}
         for r in reqs:
             by.setdefault(r["market"], []).append(r["yt"])
-        rows = []
+        rows, crow = [], []
         fcache = flags.setdefault("flow", {})
+        chart_due = not full or _old(flags.get("hold_chart"), now, CHART_EVERY)   # 보유 화면 큰 차트(일·월): 새 종목은 바로, 나머지는 2시간마다
+        engine_charts = set(getattr(rt, "CHART_SET", set()))                     # 최근 알림 종목은 엔진이 분·시까지 더 자세히 저장
         for market, tickers in by.items():
             idx = rt.fetch_many([rt.INDEX[market]], "2y", "1d").get(rt.INDEX[market])
             mkt = market_series(rt, market, idx)
@@ -818,8 +821,24 @@ def run(rt, book, now):
                         except Exception as e:
                             res["x_err"] = type(e).__name__
                     rows.append({"yt": t, "market": market, "data": res, "updated_at": now.isoformat()})
+                    if chart_due and res.get("ok") and t not in engine_charts:
+                        try:
+                            cs = rt.chart_series(market, data.get(t), None, None, now)
+                            if cs.get("d"):
+                                crow.append({"yt": t, "market": market, "data": cs, "updated_at": now.isoformat()})
+                        except Exception:
+                            pass
         _upsert("hold_an", rows, "yt")
         notes.append(f"보유 분석 {len(rows)}개" + ("" if full else " (새 종목)"))
+        if crow:
+            try:
+                for i in range(0, len(crow), 100):
+                    _upsert("charts", crow[i:i + 100], "yt")
+                if full:
+                    flags["hold_chart"] = now.isoformat()
+                notes.append(f"보유 차트 {len(crow)}개")
+            except Exception as e:
+                notes.append(f"보유 차트 실패 ({type(e).__name__})")
 
     try:
         n_ext = us_ext_job(rt, reqs_all, now, flags)

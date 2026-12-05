@@ -1,5 +1,5 @@
 # 가격 알림 (목표가 · 손절가): 사용자가 앱에서 정한 가격에 닿으면 그 휴대폰에만 푸시를 보내요.
-# 5분마다 엔진 실행 끝에 돌고, 장이 열린 시장 종목만 봐요 (국장 시세는 15~20분 늦을 수 있어요).
+# 5분마다 엔진 실행 끝에 돌고, 장이 열린 시장 종목만 봐요 (국장은 네이버 실시간 시세, 안 되면 15~20분 늦은 야후 시세).
 # 공개 실행 기록에는 개수만 남기고, 종목 이름·가격·휴대폰 주소는 찍지 않아요.
 
 from datetime import timedelta
@@ -47,11 +47,16 @@ def money(market, v):
 def message(r, last, session_name=""):
     up = r["kind"] == "up"
     name = r.get("name") or r["yt"]
-    title = f"{'🎯 목표가' if up else '🛑 손절가'} 도달 · {name}"
-    body = f"정해 둔 {money(r['market'], float(r['price']))} {'이상' if up else '이하'}에 닿았어요. 지금 {money(r['market'], last)}"
-    if r["market"] == "kr":
-        body += " (15~20분 늦은 시세)"
-    elif r["market"] == "us" and session_name:
+    tag = r.get("tag")
+    if tag in ("res", "sup"):                # 지지선·저항선 도착 알림
+        line = "저항선" if tag == "res" else "지지선"
+        title = f"{'📈' if tag == 'res' else '📉'} {line} 도착 · {name}"
+        body = f"{line} {money(r['market'], float(r['price']))}에 닿았어요. 지금 {money(r['market'], last)}. " \
+               + ("저항선에서는 되밀리는 일이 많아요" if tag == "res" else "지지선이 깨지면 더 내릴 수 있어요") + " · 참고용"
+    else:
+        title = f"{'🎯 목표가' if up else '🛑 손절가'} 도달 · {name}"
+        body = f"정해 둔 {money(r['market'], float(r['price']))} {'이상' if up else '이하'}에 닿았어요. 지금 {money(r['market'], last)}"
+    if r["market"] == "us" and session_name:
         body += f" ({session_name} 가격)"
     return {"title": title, "body": body, "url": "./#/hold", "tag": f"pa-{r['id']}"}
 

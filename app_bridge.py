@@ -171,7 +171,7 @@ def count_alerts(market, since):
 def get_price_alerts():
     """아직 안 울린 가격 알림 (목표가·손절가)"""
     r = _check(requests.get(f"{URL}/rest/v1/price_alerts", timeout=15, headers=_headers(),
-                            params={"select": "id,endpoint,yt,market,name,kind,price,created_at", "fired_at": "is.null", "limit": "5000"}))
+                            params={"select": "id,endpoint,yt,market,name,kind,price,created_at,tag", "fired_at": "is.null", "limit": "5000"}))
     return r.json()
 
 
