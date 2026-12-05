@@ -131,45 +131,151 @@ def _toss_get(path, tok, count, acct=None):
     return requests.get(f"{TOSS}{path}", timeout=20, proxies=_px(), headers=h)
 
 
+LAST_SHAPE = {}                                    # 토스 응답 모양 (항목 이름 · 개수만, 값은 저장 안 함) — 보유가 0개로 나올 때 원인 찾기용
+KR_MK = {"KR", "KOR", "KRX", "KOSPI", "KOSDAQ", "KONEX", "DOMESTIC", "KSE", "KSQ"}
+US_MK = {"US", "USA", "NASDAQ", "NYSE", "AMEX", "NAS", "NYS", "AMS", "OVERSEAS_US", "ARCA", "BATS"}
+
+
+def _first(d, keys):
+    for k in keys:
+        v = d.get(k) if isinstance(d, dict) else None
+        if v not in (None, ""):
+            return str(v).strip() if not isinstance(v, (int, float)) else v
+    return None
+
+
+def _toss_mk(v, sym):
+    x = str(v or "").upper().replace("-", "_")
+    if x in KR_MK or x.startswith("KR"):
+        return "kr"
+    if x in US_MK or x.startswith("US"):
+        return "us"
+    s = str(sym or "")
+    if re.fullmatch(r"A?\d{6}", s):                    # 국내 종목 코드 (6자리, 앞에 A가 붙기도 함)
+        return "kr"
+    if re.fullmatch(r"[A-Z][A-Z.\-]{0,9}", s):
+        return "us"
+    return None
+
+
+def _toss_list(j):
+    """응답에서 보유 목록 찾기 (result.items · result · data · items 등)"""
+    cands = []
+    res = j.get("result") if isinstance(j, dict) else None
+    for x in (res, j):
+        if isinstance(x, list):
+            cands.append(x)
+        elif isinstance(x, dict):
+            for k in ("items", "holdings", "list", "stocks", "positions", "data", "content"):
+                v = x.get(k)
+                if isinstance(v, list):
+                    cands.append(v)
+                elif isinstance(v, dict):
+                    for k2 in ("items", "holdings", "list", "stocks"):
+                        if isinstance(v.get(k2), list):
+                            cands.append(v[k2])
+    for c in cands:
+        if any(isinstance(i, dict) for i in c):
+            return [i for i in c if isinstance(i, dict)]
+    return []
+
+
+def _shape(j, items, drops):
+    res = j.get("result") if isinstance(j, dict) else None
+    keys = sorted({k for i in items for k in i.keys()})[:40]
+    ctry = sorted({str(_first(i, ("marketCountry", "country", "marketCode", "market", "exchange", "exchangeCode")) or "-")[:12] for i in items})[:10]
+    return {"top": sorted(j.keys())[:20] if isinstance(j, dict) else type(j).__name__, "result": type(res).__name__,
+            "rkeys": sorted(res.keys())[:20] if isinstance(res, dict) else None, "raw": len(items), "keys": keys,
+            "mk": ctry, "drop": drops}
+
+
+def _toss_accts(tok, count, flags, now):
+    """계좌 번호 목록 (일주일 동안 기억) — 계좌가 여러 개면 모두 봐요"""
+    acc, at = flags.get("bsync_accts"), flags.get("bsync_accts_at")
+    try:
+        if isinstance(acc, list) and acc and at and datetime.fromisoformat(at) > now - timedelta(days=7):
+            return acc, None
+    except (TypeError, ValueError):
+        pass
+    r = _toss_get("/api/v1/accounts", tok, count)
+    if r.status_code != 200:
+        return None, r
+    j = r.json() or {}
+    rows = j.get("result") if isinstance(j, dict) else None
+    rows = rows if isinstance(rows, list) else _toss_list(j)
+    acc = [int(a["accountSeq"]) for a in rows if isinstance(a, dict) and str(a.get("accountSeq", "")).lstrip("-").isdigit()][:4]
+    if not acc:
+        raise SyncError("토스증권: 계좌를 찾지 못했어요")
+    flags["bsync_accts"], flags["bsync_accts_at"] = acc, now.isoformat()
+    flags.pop("bsync_acct", None)
+    return acc, None
+
+
+def _toss_parse(items, drops):
+    out = []
+    for i in items:
+        sym = _first(i, ("symbol", "stockCode", "productCode", "itemCode", "code", "ticker"))
+        m = _toss_mk(_first(i, ("marketCountry", "country", "marketCode", "market", "exchange", "exchangeCode")), sym)
+        qty = _num(_first(i, ("quantity", "holdingQuantity", "balanceQuantity", "totalQuantity", "qty")))
+        if not sym:
+            drops["code"] += 1
+            continue
+        if not m:
+            drops["market"] += 1
+            continue
+        if qty <= 0:
+            drops["qty"] += 1
+            continue
+        sym = str(sym)
+        if m == "kr" and re.fullmatch(r"A\d{6}", sym):     # 'A005930' 같은 국내 코드 → '005930'
+            sym = sym[1:]
+        avg = _num(_first(i, ("averagePurchasePrice", "averagePrice", "avgPrice", "averageBuyPrice", "purchasePrice")))
+        if m == "us" and str(i.get("currency") or "USD").upper() != "USD":
+            avg = 0.0                                       # 달러가 아닌 값이면 평균가는 비워 둠 (앱은 달러 기준)
+        out.append({"symbol": sym, "name": str(_first(i, ("name", "stockName", "productName", "itemName")) or sym), "market": m,
+                    "qty": qty, "avg": avg})
+    return out
+
+
 def toss_items(now, flags, count):
-    """토스 보유 → [{symbol, name, market, qty, avg}]"""
+    """토스 보유 → [{symbol, name, market, qty, avg}] — 계좌가 여러 개면 모두 합쳐요 (같은 종목은 수량을 더하고 평단은 가중 평균)"""
     tok = toss_token(now, count)
-    acct = flags.get("bsync_acct")
     for attempt in (0, 1):
-        if not isinstance(acct, int):
-            r = _toss_get("/api/v1/accounts", tok, count)
-            if r.status_code == 401 and attempt == 0:
+        accts, bad = _toss_accts(tok, count, flags, now)
+        if bad is not None:
+            if bad.status_code == 401 and attempt == 0:
                 tok = toss_token(now, count, force=True)
                 continue
+            raise SyncError(_why("toss", bad))
+        merged, per, drops, keys, shape_j, retry = {}, [], {"code": 0, "market": 0, "qty": 0}, [], None, False
+        for acct in accts:
+            r = _toss_get("/api/v1/holdings", tok, count, acct)
+            if r.status_code == 401 and attempt == 0:      # 토큰이 바뀌었으면 한 번 새로
+                tok, retry = toss_token(now, count, force=True), True
+                break
             if r.status_code != 200:
+                flags.pop("bsync_accts", None)
                 raise SyncError(_why("toss", r))
-            accts = [a for a in ((r.json() or {}).get("result") or []) if isinstance(a, dict) and a.get("accountSeq") is not None]
-            if not accts:
-                raise SyncError("토스증권: 계좌를 찾지 못했어요")
-            acct = int(accts[0]["accountSeq"])
-            flags["bsync_acct"] = acct
-        r = _toss_get("/api/v1/holdings", tok, count, acct)
-        if r.status_code == 401 and attempt == 0:          # 토큰이 바뀌었으면 한 번 새로
-            tok = toss_token(now, count, force=True)
+            j = r.json() or {}
+            items = _toss_list(j)
+            per.append(len(items))
+            keys += items
+            shape_j = shape_j or j
+            for o in _toss_parse(items, drops):
+                k = (o["symbol"], o["market"])
+                if k in merged:
+                    a = merged[k]
+                    tot = a["qty"] + o["qty"]
+                    a["avg"] = (a["avg"] * a["qty"] + o["avg"] * o["qty"]) / tot if a["avg"] and o["avg"] and tot else (a["avg"] or o["avg"])
+                    a["qty"] = tot
+                else:
+                    merged[k] = dict(o)
+        if retry:
             continue
-        if r.status_code != 200:
-            flags.pop("bsync_acct", None)
-            raise SyncError(_why("toss", r))
-        res = (r.json() or {}).get("result")
-        items = (res or {}).get("items") if isinstance(res, dict) else res
-        out = []
-        for i in items or []:
-            ctry = str(i.get("marketCountry") or "").upper()
-            m = "kr" if ctry in ("KR", "KOR") else "us" if ctry in ("US", "USA") else None
-            qty = _num(i.get("quantity"))
-            sym = str(i.get("symbol") or "").strip()
-            if not sym or not m or qty <= 0:
-                continue
-            avg = _num(i.get("averagePurchasePrice"))
-            if m == "us" and str(i.get("currency") or "USD").upper() != "USD":
-                avg = 0.0                                   # 달러가 아닌 값이면 평균가는 비워 둠 (앱은 달러 기준)
-            out.append({"symbol": sym, "name": str(i.get("name") or sym), "market": m, "qty": qty, "avg": avg})
-        return out
+        LAST_SHAPE.clear()
+        LAST_SHAPE.update(_shape(shape_j or {}, keys, drops))
+        LAST_SHAPE["accts"], LAST_SHAPE["per"] = len(accts), per
+        return list(merged.values())
     raise SyncError("토스증권: 다시 시도해 주세요")
 
 
@@ -420,5 +526,6 @@ def run(book, now):
         return "증권사 보유 반영 실패"
     bad = [v["err"] for v in per.values() if not v.get("ok")]
     _status({"at": now.isoformat(), "ok": not bad, "n": len(fresh), "changed": changed, "err": " · ".join(bad)[:200] if bad else None,
-             "used": flags.get("bsync_n", 0), "cap": MONTH_CAP, "manual": manual, "src": per})
+             "used": flags.get("bsync_n", 0), "cap": MONTH_CAP, "manual": manual, "src": per,
+             "shape": dict(LAST_SHAPE) if "toss" in by_src else None})
     return f"증권사 보유 반영 {len(fresh)}종목" + (f" (바뀜 {changed})" if changed else "") + (f" · 실패 {len(bad)}곳" if bad else "")
