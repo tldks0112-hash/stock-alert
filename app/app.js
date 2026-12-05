@@ -1049,7 +1049,14 @@
       rows.map(function (r) { return '<div class="isrow"><b>' + esc(r[0].name) + '</b>' + issueList(r[1], 2) + '</div>'; }).join('') +
       '<p class="small" style="margin:6px 0 0">여러 언론이 다룬 기사를 묶어 핵심만 골랐어요. 호재·악재는 제목 낱말로 판단한 참고 표시라 틀릴 수 있어요. 6시간마다 새로 봐요.</p></div></details>';
   }
-  function headCard(f) {                   // 홈 맨 위: 지금 핵심 (선물 + 한 줄 뉴스)
+  function topIssue(hs) {                  // 한줄 이슈: 여러 곳이 다룬 최근 기사 하나 — 낮엔 국장, 밤엔 미장 쪽을 먼저
+    if (!hs || !hs.length) return null;
+    var h = new Date(Date.now() + 9 * 3600e3).getUTCHours(), night = h >= 16 || h < 6;
+    var pref = night ? { '미장': 2, '반도체': 1 } : { '국장': 2, '반도체': 1 };
+    var sc = function (x) { var age = (Date.now() - new Date(x.at).getTime()) / 3600e3; return (x.n || 1) + (age < 3 ? 2 : age < 6 ? 1 : 0) + (pref[x.tag] || 0) + (x.k ? 0.5 : 0); };
+    return hs.slice().sort(function (a, b) { return sc(b) - sc(a); })[0];
+  }
+  function headCard(f) {                   // 홈 맨 위: 지금 핵심 (한줄 이슈 + 선물 + 한 줄 뉴스)
     var H = f && f.head, F = (S.fut && S.fut.items) || (f && f.fut && f.fut.items) || [];
     var hs = H && H.items ? H.items.filter(function (x) { return x && x.t && /^https:\/\//.test(x.u || ''); }) : [];
     if (!hs.length && !F.length) return '';
@@ -1058,8 +1065,12 @@
     var fline = fl.length ? '<div class="hfut">' + fl.map(function (x) {
       return '<span><small>' + esc(x.key === 'K200N' ? (kOld ? '코스피200 · ' + hm(x.asof) + ' 마감' : futNight() ? '코스피200 야간' : '코스피200 선물') : FUT_SHORT[x.key] || x.name) + '</small><b>' + futNum(x.last) + '</b><i class="' + tone(x.pct) + '">' + pct(x.pct) + '</i></span>';
     }).join('') + '</div>' : '';
+    var top = topIssue(hs);
+    if (top) hs = hs.filter(function (x) { return x !== top; });
     var show = S.headAll ? hs : hs.slice(0, 4);
-    return '<section class="card hcore"><div class="line"><h2>지금 핵심</h2><span class="small">' + (H && H.at ? hm(H.at) + ' 기준' : '') + '</span></div>' + fline +
+    return '<section class="card hcore"><div class="line"><h2>지금 핵심</h2><span class="small">' + (H && H.at ? hm(H.at) + ' 기준' : '') + '</span></div>' +
+      (top ? '<a class="hissue ' + (top.k || '') + '" href="' + esc(top.u) + '" target="_blank" rel="noopener"><i>한줄 이슈</i><b>' + esc(top.t) + '</b>' +
+        '<small>' + esc(top.tag) + (top.k ? ' · ' + TONE_KO[top.k] : '') + (top.n > 1 ? ' · ' + top.n + '곳 보도' : '') + ' · ' + since(top.at) + '</small></a>' : '') + fline +
       (show.length ? '<div class="hlines">' + show.map(function (x) {
         return '<a class="hl" href="' + esc(x.u) + '" target="_blank" rel="noopener"><i class="htag">' + esc(x.tag) + '</i>' + (x.k ? '<i class="dot ' + x.k + '" aria-label="' + TONE_KO[x.k] + '"></i>' : '') + '<span>' + esc(x.t) + '</span><em>' + (x.n >= 2 ? x.n + '곳' : '') + '</em></a>';
       }).join('') + '</div>' : '') +
