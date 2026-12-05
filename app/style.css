@@ -899,3 +899,29 @@ details.issuecard > summary > span:first-child { display: flex; flex-direction: 
 .futpanel .fus { margin: 2px 0 8px; font-size: 12.5px; color: var(--sub); }
 .futpanel .fus b.red, .hnight b.red { color: var(--red); }
 
+/* 국장 밤 시세 (바이낸스 선물) */
+.nline { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 6px; padding: 9px 10px; border-radius: 10px; background: var(--soft); color: inherit; text-decoration: none; }
+.nline .nl, .nline .nv { display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }
+.nline .nl b { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.nline .nv { margin-left: auto; text-align: right; }
+.nline .nv b { font-variant-numeric: tabular-nums; }
+.nline small { font-size: 11.5px; color: var(--mut); }
+.nline i { font-style: normal; font-weight: 700; }
+.nline i.red { color: var(--red-ink); } .nline i.blue { color: var(--blue-ink); }
+.nline em { font-style: normal; color: var(--mut); }
+.nrows { margin-top: 4px; }
+.nrow { display: grid; grid-template-columns: 1fr 96px auto; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; }
+.nrow:last-child { border-bottom: 0; }
+.nrow small { display: block; font-size: 11.5px; color: var(--mut); margin-top: 2px; }
+.nrow .fv { text-align: right; }
+.nrow .fv b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.nrow .fv small.red { color: var(--red-ink); } .nrow .fv small.blue { color: var(--blue-ink); }
+.nus { margin: 8px 0 0; font-size: 12.5px; color: var(--sub); }
+.nus b.red { color: var(--red); }
+.futpanel .fnight { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--soft); color: inherit; text-decoration: none; }
+.futpanel .fnight span { font-size: 12px; color: var(--mut); }
+.futpanel .fnight em { margin-left: auto; font-style: normal; color: var(--mut); }
+.hcore .hfut a.hnk { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 10px; background: var(--bg); min-width: 108px; color: inherit; text-decoration: none; box-shadow: inset 0 0 0 1px var(--line); }
+.hcore .hfut a.hnk b.red { color: var(--red-ink); } .hcore .hfut a.hnk b.blue { color: var(--blue-ink); }
+.hcore .hfut a.hnk i { font-weight: 600; color: var(--mut); font-size: 11px; }
+.hcore .hnight a { color: var(--ink2); font-weight: 600; text-decoration: none; white-space: nowrap; }

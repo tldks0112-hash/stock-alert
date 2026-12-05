@@ -1062,9 +1062,12 @@
     if (!hs.length && !F.length) return '';
     var k = F.filter(function (x) { return x.key === 'K200N'; })[0], kOld = k && Date.now() - new Date(k.asof).getTime() > 60 * 60e3;
     var fl = (k ? [k] : []).concat(F.filter(function (x) { return x.key !== 'K200N' && x.key !== 'EWY'; }).slice(0, 2)).concat(!k || kOld ? F.filter(function (x) { return x.key === 'EWY'; }) : []);
-    var fline = fl.length ? '<div class="hfut">' + fl.map(function (x) {
+    var kn = !krxOpen() && nightItem('069500');
+    if (!krxOpen()) setTimeout(function () { loadNight(); }, 0);
+    var nchip = kn && !kn.open ? '<a href="#/night" class="hnk"><small>코스피200 밤 · 바이낸스</small><b class="' + tone(kn.chg) + '">' + pct(kn.chg) + '</b><i>종목별 보기 ›</i></a>' : '';
+    var fline = fl.length || nchip ? '<div class="hfut">' + nchip + fl.map(function (x) {
       return '<span><small>' + esc(x.key === 'K200N' ? (kOld ? '코스피200 · ' + hm(x.asof) + ' 마감' : futNight() ? '코스피200 야간' : '코스피200 선물') : FUT_SHORT[x.key] || x.name) + '</small><b>' + futNum(x.last) + '</b><i class="' + tone(x.pct) + '">' + pct(x.pct) + '</i></span>';
-    }).join('') + '</div>' + (futNight() || kOld ? '<p class="small hnight">' + (usNow() ? usLine() + '<br>' : '') + '밤에는 야간선물 대신 미국 지수 선물과 EWY(미국에 상장된 한국 ETF)로 흐름을 봐요 · 참고용</p>' : '') : '';
+    }).join('') + '</div>' + (futNight() || kOld ? '<p class="small hnight">' + (usNow() ? usLine() + '<br>' : '') + (nchip ? '밤에는 바이낸스의 코스피200(KODEX 200)·국장 종목 선물과 미국 지수 선물로 흐름을 봐요 · 참고용 <a href="#/night">국장 종목 밤 시세 ›</a>' : '밤에는 야간선물 대신 미국 지수 선물과 EWY(미국에 상장된 한국 ETF)로 흐름을 봐요 · 참고용') + '</p>' : '') : '';
     var top = topIssue(hs);
     if (top) hs = hs.filter(function (x) { return x !== top; });
     var show = S.headAll ? hs : hs.slice(0, 4);
@@ -1142,7 +1145,7 @@
     var ni = nws && nws.items;
     var scoreLine = an.axes && score != null ? '<div class="line hscore"><span>종합 점수 <small class="small">참고용 · 종목 분석에서 자세히</small></span><b class="' + (score >= 70 ? 'red' : score < 40 ? 'blue' : '') + '">' + score + '점 · ' + (score >= 70 ? '높은 편' : score >= 40 ? '중간' : '낮은 편') + '</b></div>' : '';
     var iss = issueFresh(nws && nws.issues);
-    var body = extRow(h) + srSpark(an, m) + srProb(an.sr, m, !open) + mine + peerRows(h, an, open) + holdX(an, open) + (open ? glance : scoreLine + probLine(probFor(prob, h, an))) +
+    var body = extRow(h) + (m === 'kr' ? nightLine(krCode(h.yt) || h.code, +h.avg) : '') + srSpark(an, m) + srProb(an.sr, m, !open) + mine + peerRows(h, an, open) + holdX(an, open) + (open ? glance : scoreLine + probLine(probFor(prob, h, an))) +
       (!open ? (iss ? issueList(iss, 1) : ni && ni.length ? newsList(ni, 1) : '') : '');
     var more = '';
     if (open) {
@@ -1489,6 +1492,7 @@
     var hasK = F.some(function (x) { return x.key === 'K200N'; });
     var hasE = F.some(function (x) { return x.key === 'EWY'; });
     return '<div class="futpanel">' + (U ? '<p class="fus">' + usLine() + '</p>' : '') + rows + (hasK ? '' : '<p class="small">' + (hasE ? '코스피200 야간선물을 받지 못해, 미국에 상장된 한국 주식 ETF(EWY)로 밤사이 흐름을 대신 보여 드려요.' : '코스피200 야간선물을 지금 받지 못했어요.') + '</p>') +
+      '<a class="fnight" href="#/night"><b>국장 종목 밤 시세</b><span>' + (krxOpen() ? '바이낸스 선물로 보기' : '삼성전자·SK하이닉스 등 · 바이낸스 선물') + '</span><em aria-hidden="true">›</em></a>' +
       '<p class="small">' + esc(S.fut.note || '') + ' · 5분마다 새로 받아요. 투자 판단은 증권사 앱 시세로 확인하세요.</p></div>' + bar;
   }
   function loadFut() {
@@ -1496,6 +1500,117 @@
     rpc('app_fut', { p_code: code() }).then(function (r) {
       if (r && r.fut) { S.fut = r.fut; document.querySelectorAll('.futwrap').forEach(function (el) { el.innerHTML = futInner(); }); }
     }).catch(function () {});
+  }
+
+  // ---------- 국장 밤 시세 (바이낸스의 한국 주식 무기한 선물 · 우리 서버 kr-night를 거쳐 받아요) ----------
+  // 국장이 닫힌 동안에도 24시간 거래되는 선물 가격으로 '장 마감 뒤 얼마나 움직였는지'를 보여 줘요. 원화 가격은 어림값이에요.
+  var NIGHT_CODES = ['005930', '000660', '005380', '009150', '042700', '066570', '035420', '069500'];
+  function krxOpen() {                    // 지금 국장 정규장 시간인지 (휴장일은 서버가 알려 준 값으로 보정)
+    var d = S.night && S.night.data;
+    if (d && Date.now() - (S.night.at || 0) < 180000) return !!d.open;
+    var p = {};
+    try { new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false }).formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; }); } catch (e) { return false; }
+    var mins = (+p.hour % 24) * 60 + (+p.minute);
+    return p.weekday !== 'Sat' && p.weekday !== 'Sun' && mins >= 540 && mins < 930;
+  }
+  function nightUrl(c) { return CFG.supabaseUrl.replace(/\/$/, '') + '/functions/v1/kr-night?forceFunctionRegion=ap-northeast-2' + (c ? '&c=' + c : ''); }
+  function loadNight(c) {
+    if (!LIVE || !window.fetch || document.visibilityState === 'hidden') return;
+    S.nightX = S.nightX || {};
+    var N = c ? (S.nightX[c] || (S.nightX[c] = {})) : (S.night || (S.night = {}));
+    if (N.busy || Date.now() - (N.at || 0) < 20000) return;
+    N.busy = true;
+    fetch(nightUrl(c), { headers: { apikey: CFG.supabaseKey }, cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('kr-night ' + r.status); return r.json(); })
+      .then(function (j) { if (j && !j.error && (j.items || j.item)) { N.data = j; N.err = false; } else N.err = true; })
+      .catch(function () { N.err = true; })
+      .then(function () {
+        N.busy = false; N.at = Date.now();
+        var d = N.data, sig = d ? JSON.stringify((d.items || [d.item]).map(function (x) { return [x.c, x.est]; })) + d.open : 'x' + N.err, ch = sig !== N.sig, p = route().p;
+        N.sig = sig;
+        if (p === 'night' || (ch && !S.hedit && (p === 'home' || p === 'alert' || p === 'hold'))) chartRender();
+      });
+  }
+  function nightName(x) { return x.c === '069500' ? '코스피200 (KODEX 200)' : x.n; }
+  function ymdLabel(s) { return s ? (+String(s).slice(4, 6)) + '/' + (+String(s).slice(6, 8)) : ''; }
+  function secHm(t) { return hm(new Date(t * 1000).toISOString()); }
+  function nightItem(c) { var d = S.night && S.night.data; return d && d.items ? d.items.filter(function (x) { return x.c === c; })[0] : null; }
+  function nightLine(c, avg) {            // 종목·보유 화면: 국장이 닫혀 있을 때만 '밤 시세' 한 줄 (바이낸스에 있는 종목만)
+    if (!c || NIGHT_CODES.indexOf(c) < 0 || krxOpen()) return '';
+    setTimeout(function () { loadNight(); }, 0);
+    var x = nightItem(c);
+    if (!x || x.open) return '';
+    var pl = avg > 0 ? (x.est / avg - 1) * 100 : null;
+    return '<a class="nline" href="#/night/' + c + '"><span class="nl"><b><i class="sdot ext"></i>밤 시세</b><small>바이낸스 선물 · ' + secHm(x.t) + '</small></span>' +
+      '<span class="nv"><b>≈' + money('kr', x.est) + ' <i class="' + tone(x.chg) + '">' + pct(x.chg) + '</i></b><small>' + (pl != null ? '평단 대비 <i class="' + tone(pl) + '">' + pct(pl) + '</i>' : '장 마감 뒤 · 어림값') + '</small></span><em aria-hidden="true">›</em></a>';
+  }
+  function nightNote() {
+    return '<p class="foot-note">바이낸스 무기한 선물은 실제 주식이 아니라 주가를 따라 움직이는 파생상품이에요. 이 앱은 가격만 보여 주고 거래·주문 기능은 없어요. ' +
+      '원화 가격은 \'국장 종가 × 장 마감 뒤 선물 가격 변화율\'로 어림한 값이라 환율 변동이 빠져 있고, 다음 날 시초가와 다를 수 있어요. 바이낸스에 있는 국장 종목만 볼 수 있어요. 투자 참고용이에요.</p>';
+  }
+  function nightBack(href, title) {
+    return top('<span style="display:flex;align-items:center;gap:2px"><a class="icon-btn" href="' + href + '" aria-label="뒤로">' + ICON.back + '</a><span style="font-size:16px;font-weight:700">' + esc(title) + '</span></span>');
+  }
+  function myKrHolds() { var o = {}; holds().forEach(function (h) { var c = krCode(h.yt) || (h.market === 'kr' ? h.code : null); if (c && !o[c]) o[c] = h; }); return o; }
+  function pageNight() {
+    loadNight();
+    var N = S.night || {}, d = N.data, mine = myKrHolds(), U = usNow(), open = !!(d && d.open);
+    var rank = function (x) { return x.c === '069500' ? 0 : mine[x.c] ? 1 : 2; };
+    var xs = d && d.items ? d.items.slice().sort(function (a, b) { return rank(a) - rank(b); }) : [];
+    var intro = '<section class="card"><p class="small" style="margin:0">' + (open
+      ? '지금은 국장 정규장이에요. 정규장 시세는 종목 화면의 네이버 실시간 차트로 보세요. 아래는 바이낸스 선물로 본 어제 종가 뒤 흐름이에요.'
+      : '국장이 닫힌 동안에도 바이낸스에서 24시간 거래되는 <b>한국 주식 무기한 선물</b> 가격으로, 장 마감 뒤 얼마나 움직였는지 보여 줘요. 누르면 차트를 볼 수 있어요.') + '</p>' +
+      (U ? '<p class="small nus">' + usLine() + '</p>' : '') + '</section>';
+    var rows = !d ? (N.err ? '<p class="empty">지금 밤 시세를 받지 못했어요. 잠시 뒤 다시 열어 주세요.</p>' : '<div class="sk-lines" aria-hidden="true"><i class="sk w70"></i><i class="sk w40"></i><i class="sk w70"></i></div>')
+      : '<div class="nrows">' + xs.map(function (x) {
+        return '<a class="nrow" href="#/night/' + x.c + '"><div><b>' + esc(nightName(x)) + (mine[x.c] ? ' <i class="ev">보유</i>' : '') + '</b><small>종가 ' + money('kr', x.close) + ' · ' + ymdLabel(x.day) + '</small></div>' +
+          spark(x.sp, x.chg >= 0) + '<div class="fv"><b>≈' + money('kr', x.est) + '</b><small class="' + tone(x.chg) + '">' + pct(x.chg) + '</small></div></a>';
+      }).join('') + '</div>';
+    return nightBack('#/', '국장 밤 시세') + '<main class="page">' + intro +
+      '<section class="card"><div class="line"><h2 style="font-size:15px">' + (open ? '어제 종가 대비' : '장 마감 뒤 움직임') + '</h2><span class="small">' + (d ? hm(new Date(d.at).toISOString()) + ' 기준 · 20초마다' : '') + '</span></div>' + rows + '</section>' +
+      nightNote() + '</main>' + menu('home');
+  }
+  function nightChart(d, avg) {           // 장 마감(15:30)부터 지금까지 원화 어림값 · 점선: 국장 종가 · 내 평단
+    var P = d.pts || [], x = d.item, n = P.length;
+    if (n < 2) return '';
+    var W = 340, H = 180, T = 10, B = 22;
+    var ys = P.map(function (q) { return q[1]; }).concat([x.close]), lo0 = Math.min.apply(null, ys), hi0 = Math.max.apply(null, ys);
+    var showAvg = avg > 0 && avg > lo0 * 0.85 && avg < hi0 * 1.15;           // 평단이 너무 멀면 선은 빼고 글자로만
+    if (showAvg) ys.push(avg);
+    var lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys), pad = (hi - lo) * 0.08 || hi * 0.01 || 1; lo -= pad; hi += pad;
+    var X = function (i) { return (i / (n - 1) * (W - 2) + 1).toFixed(1); }, Y = function (v) { return (T + (hi - v) / (hi - lo) * (H - T - B)).toFixed(1); };
+    var up = P[n - 1][1] >= x.close, cls = up ? 'red' : 'blue';
+    var line = P.map(function (q, i) { return (i ? 'L' : 'M') + X(i) + ',' + Y(q[1]); }).join('');
+    var area = line + 'L' + X(n - 1) + ',' + (H - B) + 'L' + X(0) + ',' + (H - B) + 'Z';
+    var lines = '<line class="lvl ink" x1="0" x2="' + W + '" y1="' + Y(x.close) + '" y2="' + Y(x.close) + '"/>' + (showAvg ? '<line class="lvl red" x1="0" x2="' + W + '" y1="' + Y(avg) + '" y2="' + Y(avg) + '"/>' : '');
+    var xl = [0, Math.floor((n - 1) / 2), n - 1].map(function (i, k) { return '<text x="' + X(i) + '" y="' + (H - 6) + '" text-anchor="' + (k === 0 ? 'start' : k === 2 ? 'end' : 'middle') + '">' + esc(tfLabel('n', P[i][0])) + '</text>'; }).join('');
+    S.chartPts = { pts: P, tf: 'n', m: 'kr', W: W, n: n };
+    var every = d.tf === '5m' ? '5분' : d.tf === '15m' ? '15분' : '30분';
+    return '<div class="chart" data-chart="1"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="장 마감 뒤 밤 시세 차트">' +
+      '<defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="cg0 ' + cls + '"/><stop offset="1" class="cg1"/></linearGradient></defs>' +
+      lines + '<path class="carea" d="' + area + '" fill="url(#cg)"/><path class="cline ' + cls + '" d="' + line + '"/><g class="cx">' + xl + '</g>' +
+      '<line class="cscrub" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" style="display:none"/></svg><div class="ctip" style="display:none"></div></div>' +
+      '<div class="clegend"><span class="ink"><i></i>국장 종가 <b>' + money('kr', x.close) + '</b></span>' + (avg > 0 ? '<span class="red"><i></i>내 평단 <b>' + money('kr', avg) + '</b>' + (showAvg ? '' : ' <small>(화면 밖)</small>') + '</span>' : '') + '</div>' +
+      '<p class="small cnote"><b class="livetag">실시간</b> 바이낸스 선물 · ' + every + '마다 한 점 · 20초마다 새로 받아요 · 차트를 누르면 그때 가격</p>';
+  }
+  function pageNightOne(c) {
+    if (NIGHT_CODES.indexOf(c) < 0) return nightBack('#/night', '국장 밤 시세') + '<main class="page"><p class="empty">이 종목은 바이낸스에 밤 시세가 없어요.</p><a class="btn ghost" href="#/night">목록 보기</a></main>' + menu('home');
+    loadNight(c);
+    var N = (S.nightX || {})[c] || {}, d = N.data, x = d && d.item;
+    if (!x) return nightBack('#/night', '국장 밤 시세') + '<main class="page">' + (N.err ? '<p class="empty">지금 밤 시세를 받지 못했어요. 잠시 뒤 다시 열어 주세요.</p>' : '<div class="chart sk-chart" aria-hidden="true"><i class="sk"></i></div>') + '</main>' + menu('home');
+    var h = myKrHolds()[c], avg = h && +h.avg > 0 ? +h.avg : null, pl = avg ? (x.est / avg - 1) * 100 : null;
+    var out = '<section class="card"><div class="name" style="font-size:12px;font-weight:400;color:var(--mut)">' + (d.open ? '국장 정규장 중 · 바이낸스 선물 기준' : '국장 마감 뒤 · 바이낸스 선물 기준') + '</div>' +
+      '<h1 style="margin:0;font-size:22px">' + esc(nightName(x)) + '</h1>' +
+      '<div class="big-price"><strong>≈' + money('kr', x.est) + '</strong><span class="' + tone(x.chg) + '">' + ymdLabel(x.day) + ' 종가보다 ' + pct(x.chg) + '</span></div>' + nightChart(d, avg) + '</section>';
+    out += '<section class="card"><div class="ilist">' +
+      '<div class="line"><span>국장 종가 <small class="small">' + ymdLabel(x.day) + ' 15:30</small></span><b>' + money('kr', x.close) + '</b></div>' +
+      '<div class="line"><span>장 마감 뒤 최고 <small class="small">어림값</small></span><b class="red">≈' + money('kr', x.hi) + '</b></div>' +
+      '<div class="line"><span>장 마감 뒤 최저 <small class="small">어림값</small></span><b class="blue">≈' + money('kr', x.lo) + '</b></div>' +
+      (pl != null ? '<div class="line"><span>내 평단 대비 <small class="small">' + money('kr', avg) + '</small></span><b class="' + tone(pl) + '">' + pct(pl) + '</b></div>' : '') +
+      '<div class="line"><span>바이낸스 선물 가격 <small class="small">' + esc(x.s) + ' · 달러</small></span><b>$' + (+x.usd).toLocaleString('en-US', { maximumFractionDigits: 2 }) + '</b></div>' +
+      '<div class="line"><span>마지막 값</span><b>' + secHm(x.t) + '</b></div></div>' +
+      (usNow() ? '<p class="small nus">' + usLine() + '</p>' : '') + '</section>';
+    return nightBack('#/night', '밤 시세') + '<main class="page">' + out + nightNote() + '<a class="btn ghost" href="#/night">다른 종목 밤 시세</a></main>' + menu('home');
   }
 
   // ---------- 공지사항 (app/notices.json) ----------
@@ -2072,6 +2187,7 @@
     if (tf === 'm') return hm(new Date(sec * 1000).toISOString());
     var k = new Date(sec * 1000 + 9 * 36e5), M = k.getUTCMonth() + 1, D = k.getUTCDate();
     if (tf === 'mo') return (k.getUTCFullYear() % 100) + '년 ' + M + '월';
+    if (tf === 'n') return M + '/' + D + ' ' + k.getUTCHours() + ':' + ('0' + k.getUTCMinutes()).slice(-2);
     return M + '/' + D + (tf === 'h' ? ' ' + k.getUTCHours() + '시' : '');
   }
   function levelsOf(a) {
@@ -2141,7 +2257,7 @@
     if (cx) out.push('<p class="warn cbanner"><b>매수 신호가 취소됐어요</b> · ' + esc(tLabel(cx.at)) + ' 돌파했던 가격 아래로 다시 내려왔어요 (가짜 돌파 가능성). 아직 안 샀다면 사지 마세요. 이미 샀다면 손절가를 꼭 지키세요.</p>');
     out.push('<section class="card"><div class="name" style="font-size:12px;font-weight:400;color:var(--mut)"><span class="side ' + (buy ? 'buy">매수' : 'sell">매도') + '</span>' + esc(where(a)) + '</div>' +
       (extTag(a) ? '<p class="info" style="margin:0 0 8px">' + extTag(a) + ' 알림이에요 ' + tipBtn('ext') + '</p>' : '') + '<h1 style="margin:0;font-size:22px">' + esc(a.name) + '</h1><div class="big-price"><strong>' + money(m, a.price) + '</strong><span class="small">알림 때 가격</span></div>' + chartBox(a, ((S.feed && S.feed.alerts) || []).filter(function (x) { return akey(x) === akey(a); })) +
-      (m === 'kr' ? '<p class="info" style="margin-top:12px">분 차트는 네이버 금융 시세로 실시간에 가깝게 보여 줘요. 주문 전에는 증권사 앱에서 현재가를 꼭 확인해 주세요.</p>' : '') + '</section>');
+      (m === 'kr' ? nightLine(krCode(a.yt)) : '') + (m === 'kr' ? '<p class="info" style="margin-top:12px">분 차트는 네이버 금융 시세로 실시간에 가깝게 보여 줘요. 주문 전에는 증권사 앱에서 현재가를 꼭 확인해 주세요.</p>' : '') + '</section>');
     var same = ((S.feed && S.feed.alerts) || []).filter(function (x) { return akey(x) === akey(a); })
       .sort(function (x, y) { return String(y.created_at).localeCompare(String(x.created_at)); });
     if (same.length > 1) out.push('<section class="card"><h2 style="font-size:15px">이 종목 알림 기록 <small class="small">최근 3일 · ' + same.length + '번 · 누르면 그때 내용</small></h2><div class="tline">' + same.map(function (x) {
@@ -2484,6 +2600,7 @@
     else if (r.p === 'settings') html = pageSettings();
     else if (r.p === 'ind') html = pageInd();
     else if (r.p === 'stats') html = pageStats();
+    else if (r.p === 'night') html = r.id ? pageNightOne(r.id) : pageNight();
     else html = pageHome();
     var y = window.scrollY, same = render.last === location.hash;
     $app.innerHTML = html;
@@ -3032,6 +3149,7 @@
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { loadFeed(); loadFut(); } });
   setInterval(loadFut, 60000);
   setInterval(function () {              // 타점 상세 화면을 보는 동안: 코인·국장은 10초마다 실시간, 미장은 1분마다 서버 차트 확인
+    if (document.visibilityState === 'visible' && route().p === 'night') { loadNight(route().id); return; }
     if (document.visibilityState !== 'visible' || route().p !== 'alert') return;
     var a = ((S.feed && S.feed.alerts) || []).filter(function (x) { return String(x.id) === String(route().id); })[0];
     if (!a || !a.yt) return;
