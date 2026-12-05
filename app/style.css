@@ -894,4 +894,4 @@ details.issuecard > summary > span:first-child { display: flex; flex-direction: 
 .hissue i { display: block; font-style: normal; font-size: 11px; font-weight: 700; color: var(--mut); margin-bottom: 2px; }
 .hissue b { display: block; font-size: 15px; line-height: 1.4; }
 .hissue small { display: block; margin-top: 4px; color: var(--mut); font-size: 11px; }
-
+.hcore .hnight { margin: -4px 0 8px; color: var(--mut); }

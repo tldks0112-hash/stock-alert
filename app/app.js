@@ -1064,7 +1064,7 @@
     var fl = (k ? [k] : []).concat(F.filter(function (x) { return x.key !== 'K200N' && x.key !== 'EWY'; }).slice(0, 2)).concat(!k || kOld ? F.filter(function (x) { return x.key === 'EWY'; }) : []);
     var fline = fl.length ? '<div class="hfut">' + fl.map(function (x) {
       return '<span><small>' + esc(x.key === 'K200N' ? (kOld ? '코스피200 · ' + hm(x.asof) + ' 마감' : futNight() ? '코스피200 야간' : '코스피200 선물') : FUT_SHORT[x.key] || x.name) + '</small><b>' + futNum(x.last) + '</b><i class="' + tone(x.pct) + '">' + pct(x.pct) + '</i></span>';
-    }).join('') + '</div>' : '';
+    }).join('') + '</div>' + (futNight() || kOld ? '<p class="small hnight">밤에는 야간선물 대신 미국 지수 선물과 EWY(미국에 상장된 한국 ETF)로 흐름을 봐요 · 참고용</p>' : '') : '';
     var top = topIssue(hs);
     if (top) hs = hs.filter(function (x) { return x !== top; });
     var show = S.headAll ? hs : hs.slice(0, 4);
