@@ -1064,7 +1064,7 @@
     var fl = (k ? [k] : []).concat(F.filter(function (x) { return x.key !== 'K200N' && x.key !== 'EWY'; }).slice(0, 2)).concat(!k || kOld ? F.filter(function (x) { return x.key === 'EWY'; }) : []);
     var fline = fl.length ? '<div class="hfut">' + fl.map(function (x) {
       return '<span><small>' + esc(x.key === 'K200N' ? (kOld ? '코스피200 · ' + hm(x.asof) + ' 마감' : futNight() ? '코스피200 야간' : '코스피200 선물') : FUT_SHORT[x.key] || x.name) + '</small><b>' + futNum(x.last) + '</b><i class="' + tone(x.pct) + '">' + pct(x.pct) + '</i></span>';
-    }).join('') + '</div>' + (futNight() || kOld ? '<p class="small hnight">밤에는 야간선물 대신 미국 지수 선물과 EWY(미국에 상장된 한국 ETF)로 흐름을 봐요 · 참고용</p>' : '') : '';
+    }).join('') + '</div>' + (futNight() || kOld ? '<p class="small hnight">' + (usNow() ? usLine() + '<br>' : '') + '밤에는 야간선물 대신 미국 지수 선물과 EWY(미국에 상장된 한국 ETF)로 흐름을 봐요 · 참고용</p>' : '') : '';
     var top = topIssue(hs);
     if (top) hs = hs.filter(function (x) { return x !== top; });
     var show = S.headAll ? hs : hs.slice(0, 4);
@@ -1445,6 +1445,26 @@
   }
   var FUT_SHORT = { 'ES=F': 'S&P500', 'NQ=F': '나스닥', 'YM=F': '다우', 'K200N': '코스피200', 'EWY': 'EWY(한국)' };
   function futNight() { var h = +kst(new Date(), { hour: '2-digit', hour12: false }).replace(/\D/g, ''); return h >= 18 || h < 6; }
+  // 미국(뉴욕) 시각과 미국 주식 장 상태 — 서머타임은 브라우저가 알아서 계산
+  var US_HOLI = ['2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03', '2026-05-25', '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25',
+    '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31', '2027-06-18', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24'];
+  function usNow() {
+    var d = new Date(), p = {};
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false })
+        .formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
+    } catch (e) { return null; }
+    var h = (+p.hour) % 24, m = +p.minute, mins = h * 60 + m, ymd = p.year + '-' + p.month + '-' + p.day;
+    var wk = { Sun: '일', Mon: '월', Tue: '화', Wed: '수', Thu: '목', Fri: '금', Sat: '토' }[p.weekday] || '';
+    var off = p.weekday === 'Sat' || p.weekday === 'Sun', holi = US_HOLI.indexOf(ymd) >= 0;
+    var st = off ? '주말 휴장' : holi ? '휴장일' : mins < 240 ? '장 마감' : mins < 570 ? '프리마켓' : mins < 960 ? '정규장' : mins < 1200 ? '애프터마켓' : '장 마감';
+    var ny = Date.UTC(+p.year, +p.month - 1, +p.day, h, m), gap = Math.round((d.getTime() + 9 * 3600e3 - ny) / 3600e3);
+    return { hm: (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m, day: (+p.month) + '월 ' + (+p.day) + '일(' + wk + ')', st: st, gap: gap, live: st === '정규장' };
+  }
+  function usLine() {
+    var u = usNow();
+    return u ? '미국 뉴욕 ' + u.day + ' ' + u.hm + ' · <b class="' + (u.live ? 'red' : '') + '">' + u.st + '</b> · 한국보다 ' + u.gap + '시간 느려요' + (u.gap === 13 ? '(서머타임)' : '') : '';
+  }
   function futNum(v) { return (+v).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function spark(xs, up) {
     if (!xs || xs.length < 2) return '';
@@ -1456,7 +1476,9 @@
     var F = S.fut && S.fut.items;
     if (!F || !F.length) return '';
     var stale = function (x) { return !x.asof || Date.now() - new Date(x.asof).getTime() > 90 * 60000; };
-    var bar = '<button class="futbar" data-act="futopen" aria-expanded="' + !!S.futOpen + '"><span class="fl">' + (futNight() ? '야간 선물' : '지수 선물') + '</span><span class="fs">' +
+    var U = usNow();
+    var bar = '<button class="futbar" data-act="futopen" aria-expanded="' + !!S.futOpen + '"><span class="fl">' + (futNight() ? '야간 선물' : '지수 선물') + '</span>' +
+      (U ? '<span class="fny" title="미국 뉴욕 시각">뉴욕 ' + U.hm + '</span>' : '') + '<span class="fs">' +
       F.map(function (x) { return '<span class="fi">' + esc(FUT_SHORT[x.key] || x.name) + (x.key === 'K200N' ? ' <b>' + futNum(x.last) + '</b>' : '') + ' <i class="' + tone(x.pct) + '" data-roll="fut:' + esc(x.key) + '">' + pct(x.pct) + '</i></span>'; }).join('') +
       '</span><span class="fa" aria-hidden="true">' + (S.futOpen ? '▾' : '▴') + '</span></button>';
     if (!S.futOpen) return bar;
@@ -1466,7 +1488,7 @@
     }).join('');
     var hasK = F.some(function (x) { return x.key === 'K200N'; });
     var hasE = F.some(function (x) { return x.key === 'EWY'; });
-    return '<div class="futpanel">' + rows + (hasK ? '' : '<p class="small">' + (hasE ? '코스피200 야간선물을 받지 못해, 미국에 상장된 한국 주식 ETF(EWY)로 밤사이 흐름을 대신 보여 드려요.' : '코스피200 야간선물을 지금 받지 못했어요.') + '</p>') +
+    return '<div class="futpanel">' + (U ? '<p class="fus">' + usLine() + '</p>' : '') + rows + (hasK ? '' : '<p class="small">' + (hasE ? '코스피200 야간선물을 받지 못해, 미국에 상장된 한국 주식 ETF(EWY)로 밤사이 흐름을 대신 보여 드려요.' : '코스피200 야간선물을 지금 받지 못했어요.') + '</p>') +
       '<p class="small">' + esc(S.fut.note || '') + ' · 5분마다 새로 받아요. 투자 판단은 증권사 앱 시세로 확인하세요.</p></div>' + bar;
   }
   function loadFut() {
