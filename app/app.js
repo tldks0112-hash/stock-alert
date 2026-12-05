@@ -301,10 +301,19 @@
   function wd(iso) { var d = new Date(new Date(iso).getTime() + 9 * 36e5); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + '(' + '일월화수목금토'.charAt(d.getUTCDay()) + ')'; }
   function evWhen(iso) { return wd(iso) + ' ' + hm(iso); }
   function eok(v) { return v == null ? '-' : (v > 0 ? '+' : '') + (Math.abs(v) >= 10 ? Math.round(v).toLocaleString('ko-KR') : v.toFixed(1)) + '억'; }
+  function weakMk(m) {                     // 지난 백테스트에서 그 시장은 어떤 조합도 이익이 안 났나 ('기회 많이' 기준 결과도 손실이면)
+    var L = presetList(), o = L.filter(function (p) { return p.id === '기회'; })[0], r = o && o.result && o.result[m];
+    return !!(r && typeof r.total === 'number' && r.total <= 0);
+  }
+  function weakNote(m) {
+    return '<p class="warn" style="margin-top:10px">⚠️ <b>' + MARKET[m] + ' 매수 신호는 과거 성적이 나빠요.</b> 지난 약 2년 백테스트에서 어떤 조건 조합으로도 이익이 나지 않았어요. ' +
+      '참고만 해 주시고, 사더라도 손절가를 꼭 지키세요. <a href="#/stats">신호 성적 보기</a></p>';
+  }
   function xBadges(a) {                    // 목록 카드: 추가 점검에서 걸린 것만 짧게
     if (a.side !== 'buy') return '';
     var f = a.flags && typeof a.flags === 'object' ? a.flags : {}, x = f.x || {}, out = [];
     if (cancelOf(a)) out.push('<i class="xt bad">매수 신호 취소 · 돌파 실패</i>');
+    if (weakMk(a.market)) out.push('<i class="xt bad">과거 성적 나쁨</i>');
     if (f['장세'] === '하락장') out.push('<i class="xt bad">시장 하락장</i>');
     else if (f['장세'] === '횡보장') out.push('<i class="xt">시장 횡보장</i>');
     if (f['일정'] === false) out.push('<i class="xt warn">' + esc(((x.ev || [])[0] || {}).n || '주요 일정') + ' 앞</i>');
@@ -369,7 +378,7 @@
         return '<div class="irow"><span>' + esc(i.n) + '</span><i class="st ' + i.st + '">' + ST_KO[i.st] + '</i><em>200일선 ' + pct(i.gap) + ' · 최근 ' + pct(i.d1) + '</em></div>';
       }).join('');
     }).join('') +
-      '<p class="small" style="margin:6px 0 0">200일·50일 평균과 그 기울기로 나눠요. <b>하락장</b>이면 카톡 매수 알림은 쉬고, 앱에는 신호 점수 8점 이상인 강한 신호만 남겨요.</p>' +
+      '<p class="small" style="margin:6px 0 0">200일·50일 평균과 그 기울기로 나눠요. <b>하락장</b>이면 신호 점수 8점 이상인 강한 신호만 남겨요. 코인은 하락장이면 카톡 매수 알림을 쉬어요.</p>' +
       (evs.length ? '<h3 class="pick-h">다가오는 일정 <small class="small">한국 시간</small></h3>' + evs.slice(0, 6).map(function (e) {
         return '<div class="irow"><span>' + esc(e.n) + '</span><b>' + evWhen(e.t) + '</b>' + (e.lvl >= 2 ? '<em class="warn-t">전후 매수 주의</em>' : '<em>주의</em>') + '</div>';
       }).join('') : '');
@@ -2114,7 +2123,8 @@
         : ['<b>' + money(m, a.sell) + '</b>에서 팔아요', '<b>' + money(m, a.stop) + '</b>에 닿으면 손절해요'];
       out.push('<section class="card"><h2>매매 계획</h2><div class="boxes"><div class="box r"><span>매수 기준가 · ' + (gap > 1 ? gap.toFixed(1) + '% 위, 대기' : '지금 가능') + '</span><strong>' + money(m, a.buy) + '</strong><em>' + esc(a.qty || '') + '</em></div>' +
         '<div class="box b"><span>손절가</span><strong>' + money(m, a.stop) + '</strong><em>' + (a.loss ? '닿으면 손실 -' + money(m, a.loss) : '') + '</em></div></div>' +
-        '<ol class="steps">' + steps.map(function (s, i) { return '<li><i>' + (i + 1) + '</i><span>' + s + '</span></li>'; }).join('') + '</ol></section>');
+        '<ol class="steps">' + steps.map(function (s, i) { return '<li><i>' + (i + 1) + '</i><span>' + s + '</span></li>'; }).join('') + '</ol>' +
+        (weakMk(m) ? weakNote(m) : '') + '</section>');
       var miss = a.misses || [], passN = (a.total || 0) - miss.filter(function (x) { return x !== '🟢연속손실'; }).length;
       var hist = a.hist ? '<p class="info">과거 ' + (a.hist.src === '시장' ? '같은 시장 알림 전체' : '이 종목 알림') + '대로 샀다면 <b>' + a.hist.n + '번 · 승률 ' + Math.round(a.hist.win) + '% · 평균 ' + (a.hist.avg > 0 ? '+' : '') + Number(a.hist.avg).toFixed(1) + '%</b></p>' : '';
       out.push('<section class="card"><div class="line"><h2>안전 점검 ' + tipBtn('grade') + '</h2>' + chip(a) + '</div><ul class="checks">' +
@@ -2274,7 +2284,7 @@
       '<h3 class="sub-h">2. 신호 강도 10가지 <small>맞은 개수 × 10%</small></h3><div class="ichips s10">' + SCORE10.map(function (x) { return '<i title="' + esc(x[1]) + '">' + esc(x[0]) + '<small>' + esc(x[1]) + '</small></i>'; }).join('') + '</div>' +
       '<h3 class="sub-h">3. 받을 매수 알림 조건</h3>' + table +
       '<h3 class="sub-h">4. 지금 시장 추세</h3>' + (regime || '<p class="small" style="margin:0">다음 확인(5분 안)부터 보여요.</p>') +
-      '<p class="small" style="margin:4px 0 0">미장 S&P500·나스닥 · 국장 코스피·코스닥 · 코인 비트코인. 반도체 종목은 SOX까지 함께 봐요. 하락장이면 카톡 매수 알림은 쉬고, 앱에는 8점 이상만 남겨요.</p>' +
+      '<p class="small" style="margin:4px 0 0">미장 S&P500·나스닥 · 국장 코스피·코스닥 · 코인 비트코인. 반도체 종목은 SOX까지 함께 봐요. 하락장이면 8점 이상 강한 신호만 남겨요(코인 카톡은 하락장이면 쉬어요).</p>' +
       '<h3 class="sub-h">5. 사고 난 뒤</h3><ul class="glist"><li>손절가: 매수 기준가 아래 변동폭(ATR)만큼</li><li>1차 매도에서 절반 팔고 손절가를 산 가격으로 올림 · 나머지는 고점에서 변동폭 2배 빠지면 매도</li><li>매도 알림은 같은 종목 하루 한 번 · 3% 더 내리면 다시</li><li>돌파 매수 뒤 다시 저항선 아래로 오면 <b>매수 신호 취소</b> 알림</li></ul>' +
       '</div></details>';
   }
