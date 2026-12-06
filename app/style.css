@@ -844,17 +844,16 @@ details.indsum > summary > span:first-child { display: flex; flex-direction: col
 .big3 em { font-style: normal; font-size: 12.5px; color: var(--mut); }
 .rtab td.red { color: var(--red-ink); font-weight: 700; } .rtab td.blue { color: var(--blue-ink); font-weight: 700; }
 /* 2026-12-02: 지지선 · 저항선 · 먼저 닿을 확률 · 오늘의 이슈 · 지금 핵심 */
-.srl { stroke-width: 1.2; stroke-dasharray: 5 4; fill: none; opacity: .9; }
-.srl.res { stroke: #FF9F0A; } .srl.sup { stroke: #30B0C7; } .srl.far { opacity: .45; }
+.srl { stroke-width: 1.6; stroke-dasharray: 9 5; fill: none; opacity: .75; }   /* 매수·손절선(가는 점선)과 헷갈리지 않게 굵고 긴 점선 */
+.srl.res { stroke: var(--red, #F04452); } .srl.sup { stroke: var(--blue, #3182F6); } .srl.far { opacity: .45; }   /* 저항 빨강 · 지지 파랑 (2026-12-06) */
 .srt { font-size: 10.5px; font-weight: 700; paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
-.srt.res { fill: #B86200; } .srt.sup { fill: #0E7C91; }
-html[data-theme="dark"] .srt.res { fill: #FFB340; } html[data-theme="dark"] .srt.sup { fill: #64D2E6; }
+.srt.res { fill: var(--red-ink); } .srt.sup { fill: var(--blue-ink); }
 .srspark { position: relative; }
 .srspark svg { height: 96px; }
 .srspark .edge { position: absolute; left: 4px; font-style: normal; font-size: 12px; color: var(--mut); background: var(--card); padding: 0 4px; border-radius: 4px; }
 .srspark .edge.top { top: 0; } .srspark .edge.bot { bottom: 18px; }
-.srleg span.res i { background: transparent; border-top: 2px dashed #FF9F0A; height: 0; }
-.srleg span.sup i { background: transparent; border-top: 2px dashed #30B0C7; height: 0; }
+.srleg span.res i { background: transparent; border-top: 2px dashed var(--red, #F04452); height: 0; }
+.srleg span.sup i { background: transparent; border-top: 2px dashed var(--blue, #3182F6); height: 0; }
 .srleg small { color: var(--mut); font-weight: 400; }
 .srprob { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border-radius: 12px; background: var(--bg); margin-top: 6px; }
 .srp-h span { font-size: 14px; font-weight: 600; color: var(--sub); }
@@ -894,7 +893,6 @@ details.issuecard > summary > span:first-child { display: flex; flex-direction: 
 .hl .dot.good { background: var(--red-ink); } .hl .dot.bad { background: var(--blue-ink); }
 .futbar .fi b { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
 .linkish { border: 0; background: transparent; color: var(--sub); font: inherit; font-size: 13.5px; font-weight: 600; padding: 6px 0 0; cursor: pointer; text-align: left; }
-@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .srt.res { fill: #FFB340; } html:not([data-theme="light"]) .srt.sup { fill: #64D2E6; } }
 .cnote .livetag { display: inline-block; padding: 0 5px; border-radius: 4px; background: var(--red, #e5484d); color: #fff; font-size: 11.5px; font-weight: 700; line-height: 16px; margin-right: 2px; }
 .hissue { display: block; margin: 6px 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--soft); color: var(--ink); text-decoration: none; border-left: 4px solid var(--faint); }
 .hissue.good { border-left-color: var(--red); background: var(--red-bg); }
@@ -1071,3 +1069,29 @@ html[data-theme="dark"] .light.orange b { color: #FF9F0A; } html[data-theme="dar
   html:not([data-theme="light"]) .light.green b { color: #30D158; } html:not([data-theme="light"]) .light.yellow b { color: #FFD60A; }
   html:not([data-theme="light"]) .light.orange b { color: #FF9F0A; } html:not([data-theme="light"]) .light.red b { color: #FF453A; }
 }
+
+/* 2026-12-06 쓰기 쉽게: 지금 상태(진행 단계) · 신호등 골라 보기 · 정규장만 보기 */
+.flowcard h2 { display: flex; align-items: center; gap: 6px; }
+.flowcard .lightbox { margin-top: 8px; }
+.fsteps { list-style: none; display: flex; margin: 12px 0 4px; padding: 0; gap: 0; }
+.fsteps li { flex: 1 1 0; position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; min-width: 0; }
+.fsteps li::before { content: ""; position: absolute; top: 6px; left: -50%; width: 100%; height: 2px; background: var(--hair, rgba(60,60,67,.18)); z-index: 0; }
+.fsteps li:first-child::before { display: none; }
+.fsteps li.on::before { background: var(--ink2, #3C3C43); opacity: .55; }
+.fsteps li i { position: relative; z-index: 1; width: 14px; height: 14px; border-radius: 50%; background: var(--card); border: 2px solid var(--faint, #C7C7CC); box-sizing: border-box; }
+.fsteps li.on i { background: var(--ink, #1C1C1E); border-color: var(--ink, #1C1C1E); }
+.fsteps li.on.ok i { background: #34C759; border-color: #34C759; } .fsteps li.on.bad i { background: #FF3B30; border-color: #FF3B30; }
+.fsteps li b { font-size: 13px; font-weight: 600; color: var(--mut); word-break: keep-all; }
+.fsteps li.on b { color: var(--ink); }
+.fsteps li small { font-size: 11.5px; color: var(--mut); min-height: 14px; }
+.flowcard .tbanner { margin: 10px 0 0; }
+.lchips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 10px; }
+.lchip { display: inline-flex; align-items: center; gap: 5px; padding: 6px 11px; border-radius: 999px; border: 0; background: var(--seg, rgba(118,118,128,.12)); color: var(--ink); font-size: 13.5px; font-weight: 600; font-family: inherit; cursor: pointer; }
+.lchip i { width: 9px; height: 9px; border-radius: 50%; background: #8E8E93; }
+.lchip.green i { background: #34C759; } .lchip.yellow i { background: #FFCC00; } .lchip.orange i { background: #FF9500; } .lchip.red i { background: #FF3B30; }
+.lchip b { font-weight: 700; color: var(--mut); }
+.lchip.on { background: var(--ink, #1C1C1E); color: var(--card, #fff); } .lchip.on b { color: inherit; opacity: .8; }
+.regtg { display: flex; gap: 4px; margin: 8px 0 0; padding: 3px; border-radius: 10px; background: var(--seg, rgba(118,118,128,.12)); }
+.regtg button { flex: 1; border: 0; background: transparent; padding: 6px 0; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--mut); font-family: inherit; cursor: pointer; }
+.regtg button.on { background: var(--seg-on, var(--card)); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.big-price + .light { margin: 4px 0 2px; }
