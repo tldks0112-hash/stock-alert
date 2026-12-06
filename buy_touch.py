@@ -1,36 +1,58 @@
-# 매수가 도착 알림 (2026-12-06 추가)
+# 매수가 도착 알림 (2026-12-06 추가) + 매도가·손절가 도착 알림 (2026-12-06 저녁 추가)
 # 매수 알림이 온 뒤 가격이 실제로 '매수 기준가'까지 내려오면 한 번 더 알려 줘요. 알림 때 바로 못 샀거나
 # 기준가까지 기다리던 사람이 그 자리를 놓치지 않게 하려는 기능이에요.
 #   - 5분마다 엔진 끝에 돌고, 장이 열린 시장만 봐요 (국장 네이버 실시간 · 미장 프리·애프터마켓 포함 · 코인 24시간)
 #   - 알림 때 가격이 매수 기준가보다 위였던 알림만 (이미 그 자리였던 알림은 빼요)
 #   - 모의 투자와 같은 기준: 알림 뒤 1시간봉 16개 안에 닿을 때만. 손절가 아래로 이미 내려갔거나 취소된 신호는 안 보내요
 #   - 알림 하나에 한 번만 (서버에 '도착' 표시를 먼저 남기고, 처음 남긴 경우에만 보내요)
-#   - 앱: 그 매수 알림을 받는 설정의 휴대폰에 푸시 ('알림 설정 → 매수가 도착 알림'을 끈 휴대폰은 빼요)
-#   - 카톡: 처음 매수 알림을 카톡으로 받은 경우에만 주인에게. 비밀값 ALERT_SETTINGS에 "카톡_매수가_도착": false 면 꺼요
+# 매수가에 도착한(= 알림대로 샀다고 보는) 신호는 그 뒤 '팔 자리'도 알려 줘요 (백테스트·모의 투자와 같은 규칙):
+#   - 손절가에 닿으면 🛑 손절가 도착 · 매도 기준가에 닿으면 🎯 매도가 도착
+#   - 반 매도를 켠 알림: 매도 기준가에서 '절반 팔 자리' → 그 뒤 고점에서 ATR×2(알림의 trail) 빠지거나
+#     산 가격까지 내려오면 '나머지 팔 자리'
+#   - 14일 동안 둘 다 안 닿으면 ⏰ 정리할 때 (반 매도 뒤 나머지는 60일)
+#   - 단계마다 한 번만 (서버 flags.exit 단계를 '지금 단계일 때만' 바꾸고, 바꾼 경우에만 보내요)
+# 받는 곳: 앱은 그 매수 알림을 받는 설정의 휴대폰 (알림 설정에서 '매수가 도착' · '매도가·손절가 도착'을 각각 끌 수 있어요)
+#          카톡은 처음 매수 알림을 카톡으로 받은 경우에만 주인에게.
+#          비밀값 ALERT_SETTINGS에 "카톡_매수가_도착": false / "카톡_매도가_도착": false 면 카톡만 꺼요
 # 공개 실행 기록에는 개수만 남기고, 종목 이름·가격은 찍지 않아요.
 
 import time
 from datetime import timedelta
 
 import pandas as pd
+import requests
 
 import app_bridge as ab
 import price_watch as pw
 
 NEW_WINDOW = {"kr": timedelta(hours=52), "us": timedelta(hours=52), "crypto": timedelta(hours=16)}   # 모의 투자 결과가 아직 없을 때
 MAX_AGE = timedelta(days=7)
+EXIT_AGE = timedelta(days=62)     # 매도가·손절가는 산 뒤 최대 60일까지 봐요
 GAP = 0.001                       # 알림 때 가격이 기준가보다 0.1% 넘게 위였던 알림만
 MAX_TICKERS = 80
 MAX_FIRE = 20                     # 한 번에 보내는 최대 개수 (나머지는 다음 실행에)
-KAKAO_KEEP = timedelta(days=8)
+KAKAO_KEEP = timedelta(days=70)
+FINAL_X = ("stop", "sell", "be", "trail", "time")
 
 
 def money(market, v):
     return pw.money(market, float(v))
 
 
+def _ts(x):
+    t = pd.Timestamp(x)
+    return t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+
+
+def fetch(since):
+    r = ab._check(requests.get(f"{ab.URL}/rest/v1/alerts", timeout=15, headers=ab._headers(), params={
+        "select": "id,created_at,market,yt,name,side,price,buy,stop,sell,trail,half,score,grade,misses,flags,out",
+        "side": "eq.buy", "created_at": f"gte.{since.isoformat()}", "order": "created_at.desc", "limit": "1000"}))
+    return [x for x in r.json() if x.get("yt") and x.get("buy") and x.get("stop") and x.get("sell")]
+
+
 def remember_kakao(book, alerts, now):
-    """이번에 카톡으로 보낸 매수 알림의 앱 번호를 기억 (나중에 매수가 도착 카톡을 보낼지 정할 때) — 종목 이름은 안 남김"""
+    """이번에 카톡으로 보낸 매수 알림의 앱 번호를 기억 (나중에 도착 카톡을 보낼지 정할 때) — 종목 이름은 안 남김"""
     tk = book["flags"].setdefault("tk", {})
     for a in alerts:
         if a.get("side") == "buy" and a.get("kakao") and a.get("app_id"):
@@ -39,6 +61,8 @@ def remember_kakao(book, alerts, now):
     for k in [k for k, v in tk.items() if not isinstance(v, str) or v < cut]:
         tk.pop(k, None)
 
+
+# ---------- 1단계: 매수가 도착 ----------
 
 def waiting(a, now):
     """아직 '매수 기준가를 기다리는' 알림인가"""
@@ -51,7 +75,7 @@ def waiting(a, now):
         return False
     if not (price > buy * (1 + GAP) and buy > stop > 0):
         return False
-    age = pd.Timestamp(now) - pd.Timestamp(a["created_at"]).tz_convert("UTC")
+    age = pd.Timestamp(now) - _ts(a["created_at"])
     out = a.get("out")
     if isinstance(out, dict) and out.get("st"):
         return out["st"] == "wait" and age <= MAX_AGE           # 1시간마다 도는 모의 투자 계산이 '아직 기다리는 중'이라고 한 것만
@@ -71,71 +95,238 @@ def kakao_of(rt, a, last, session_name=""):
              f"매수 기준가 {money(m, a['buy'])}에 닿았어요. 지금 {money(m, last)}" + (f" ({session_name})" if session_name else ""),
              f"손절 {money(m, a['stop'])} · 매도 {money(m, a['sell'])}",
              "알림 뒤 시간이 지났으니 차트를 한 번 더 보고 정하세요"]
+    return fit(rt, lines)
+
+
+def fit(rt, lines):
     text = "\n".join(lines)
     while rt.u16len(text) > 200 and len(lines) > 2:              # 카톡 200자 제한
-        lines.pop()
+        lines = lines[:-1]
         text = "\n".join(lines)
     return text
 
 
+# ---------- 2단계: 매도가 · 손절가 도착 ----------
+
+def entry_of(a):
+    """알림대로 샀다고 보는 시각 · 가격: 매수가 도착 표시가 있으면 그때 매수 기준가에, 아니면 모의 투자 계산의 산 시각 · 가격"""
+    try:
+        return _entry(a)
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
+def _entry(a):
+    f = a.get("flags") if isinstance(a.get("flags"), dict) else {}
+    if f.get("cancel"):
+        return None
+    t = f.get("touch")
+    if isinstance(t, dict) and t.get("at"):
+        return _ts(t["at"]), float(a["buy"])
+    o = a.get("out")
+    if isinstance(o, dict) and o.get("st") == "open" and o.get("f") and o.get("e") and not o.get("h") and not f.get("exit"):
+        return _ts(o["f"]), float(o["e"])                       # 기능이 생기기 전에 산 것 (반 매도 전 단계만)
+    return None
+
+
+def exit_state(a):
+    f = a.get("flags") if isinstance(a.get("flags"), dict) else {}
+    x = f.get("exit")
+    return x if isinstance(x, dict) else {}
+
+
+def window(df, since, now):
+    """since 뒤 · 마지막 봉 기준 최근 15분의 5분봉 (시세가 45분 넘게 멈췄으면 None)"""
+    if df is None or df.empty:
+        return None
+    d = df.dropna(subset=["Close"])
+    if d.empty:
+        return None
+    idx = pd.DatetimeIndex([_ts(t) for t in d.index])
+    if pd.Timestamp(now) - idx[-1] > pw.STALE:
+        return None
+    d = d.copy()
+    d.index = idx
+    start = max(_ts(since), idx[-1] - pw.LOOK)
+    return d[d.index >= start]
+
+
+def exit_step(a, df, now, hold_days, run_days):
+    """→ (새 단계 dict 또는 None, 지금 가격 또는 None, 알릴지). 단계: '' → stop · sell · half · time / half → be · trail · time"""
+    x, (et, entry) = exit_state(a), entry_of(a)
+    st = x.get("st", "")
+    stop, sell = float(a["stop"]), float(a["sell"])
+    trail = float(a.get("trail") or 0)
+    half = bool(a.get("half")) and trail > 0
+    since = _ts(x["at"]) if x.get("at") else et + timedelta(minutes=5)
+    w = window(df, since, now)
+    if w is None:
+        return None, None, False
+    last = float(w["Close"].iloc[-1]) if len(w) else float(df.dropna(subset=["Close"])["Close"].iloc[-1])
+    base = {"at": pd.Timestamp(now).isoformat(), "px": round(last, 6)}
+    if st == "":
+        if pd.Timestamp(now) > et + timedelta(days=hold_days):
+            return {**base, "st": "time", "d": hold_days}, last, True
+        for _, b in w.iterrows():
+            lo = float(b.get("Low", b["Close"])) if pd.notna(b.get("Low")) else float(b["Close"])
+            hi = float(b.get("High", b["Close"])) if pd.notna(b.get("High")) else float(b["Close"])
+            if lo <= stop:                                        # 같은 봉에서 둘 다 닿으면 손절로 (보수적으로 · 백테스트와 같게)
+                return {**base, "st": "stop", "lv": stop}, last, True
+            if hi >= sell:
+                if half:
+                    return {**base, "st": "half", "lv": sell, "peak": max(hi, sell), "e": entry}, last, True
+                return {**base, "st": "sell", "lv": sell}, last, True
+        return None, last, False
+    if st == "half":
+        if pd.Timestamp(now) > et + timedelta(days=run_days):
+            return {**x, **base, "st": "time", "d": run_days}, last, True
+        e = float(x.get("e") or entry)
+        peak = float(x.get("peak") or sell)
+        for _, b in w.iterrows():
+            lo = float(b["Low"]) if pd.notna(b.get("Low")) else float(b["Close"])
+            hi = float(b["High"]) if pd.notna(b.get("High")) else float(b["Close"])
+            level = max(e, peak - trail)
+            if lo <= level:
+                return {**x, **base, "st": "be" if level <= e * 1.0001 else "trail", "lv": level, "peak": peak}, last, True
+            peak = max(peak, hi)
+        if peak > float(x.get("peak") or 0) * 1.0001:              # 고점만 새로 (알림 없이)
+            return {**x, "peak": peak}, last, False
+        return None, last, False
+    return None, last, False
+
+
+EXIT_TITLE = {"stop": "🛑 손절가 도착", "sell": "🎯 매도가 도착", "half": "🎯 1차 매도가 도착", "be": "↩️ 본전 자리",
+              "trail": "📉 나머지 매도 자리", "time": "⏰ 정리할 때"}
+
+
+def exit_lines(a, x, last):
+    m, st = a["market"], x["st"]
+    lv = x.get("lv")
+    if st == "stop":
+        return [f"손절가 {money(m, lv)}에 닿았어요 · 지금 {money(m, last)}", "계획대로라면 손절할 자리예요. 손실을 키우지 않는 게 먼저예요"]
+    if st == "sell":
+        return [f"매도 기준가 {money(m, lv)}에 닿았어요 · 지금 {money(m, last)}", "계획대로라면 팔 자리예요"]
+    if st == "half":
+        return [f"1차 매도가 {money(m, lv)}에 닿았어요 · 지금 {money(m, last)}",
+                f"계획대로라면 절반을 팔고, 나머지 손절가는 산 가격 {money(m, x.get('e') or a['buy'])}으로 올려요"]
+    if st == "be":
+        return [f"1차 매도 뒤 산 가격 {money(m, lv)}까지 내려왔어요 · 지금 {money(m, last)}", "계획대로라면 나머지 절반을 정리할 자리예요"]
+    if st == "trail":
+        return [f"고점 {money(m, x.get('peak'))}에서 {money(m, float(x['peak']) - float(lv))} 빠졌어요 · 지금 {money(m, last)}",
+                "계획대로라면 나머지 절반을 팔 자리예요"]
+    rest = "나머지 절반을" if x.get("e") else ""
+    return [f"산 지 {x.get('d', 14)}일이 지나도록 매도가·손절가에 안 닿았어요 · 지금 {money(m, last)}",
+            f"계획대로라면 {rest + ' ' if rest else ''}지금 가격에 정리해요"]
+
+
+def exit_push(a, x, last, session_name=""):
+    ls = exit_lines(a, x, last)
+    if session_name:
+        ls[0] += f" ({session_name})"
+    return {"title": f"{EXIT_TITLE[x['st']]} · {a.get('name') or a['yt']}", "body": "\n".join(ls), "url": f"./#/alert/{a['id']}", "tag": f"x{a['id']}"}
+
+
+def exit_kakao(rt, a, x, last, session_name=""):
+    ls = exit_lines(a, x, last)
+    if session_name:
+        ls[0] += f" ({session_name})"
+    return fit(rt, [f"{EXIT_TITLE[x['st']]} · {a.get('name') or a['yt']}"] + ls + ["참고용 · 실제 주문은 직접 확인하고 하세요"])
+
+
+def set_exit(i, expect, x):
+    return int(ab.rpc("engine_alert_exit", {"p_id": int(i), "p_expect": expect, "p_exit": x}) or 0) == 1
+
+
+# ---------- 실행 ----------
+
 def run(rt, book, now):
     if not ab.enabled():
         return ""
-    rows = ab.buy_alerts_since(now - MAX_AGE)
+    rows = fetch(now - EXIT_AGE)
     wait = [a for a in rows if waiting(a, now)]
-    if not wait:
+    hold = [a for a in rows if entry_of(a) and exit_state(a).get("st", "") not in FINAL_X]
+    if not wait and not hold:
         return ""
-    live = [a for a in wait if pw.watching(rt, a["market"], now)]
-    if not live:
-        return f" · 매수가 도착 대기 {len(wait)}개"
+    live_w = [a for a in wait if pw.watching(rt, a["market"], now)]
+    live_h = [a for a in hold if pw.watching(rt, a["market"], now)]
     yts = []
-    for a in live:                                                # 최근 알림 종목부터
+    for a in live_w + live_h:                                     # 최근 알림 종목부터
         if a["yt"] not in yts:
             yts.append(a["yt"])
     yts = set(yts[:MAX_TICKERS])
-    live = [a for a in live if a["yt"] in yts]
-    data = pw.live_data(rt, live, now)
-    hits = []
-    for a in live:
+    live = [a for a in live_w + live_h if a["yt"] in yts]
+    data = pw.live_data(rt, live, now) if live else {}
+    tk = book["flags"].get("tk") or {}
+    ctx = {"subs": {}, "token": None, "pushed": 0, "kakao": 0}
+
+    def deliver(a, push, text, pref, kakao_on):
+        if ab.VAPID_PRIVATE:
+            try:
+                if pref not in ctx["subs"]:                       # 그 알림을 끈 휴대폰은 빼요
+                    ctx["subs"][pref] = [s for s in ab.get_subs() if (s.get("prefs") or {}).get(pref, True) is not False]
+                row = {k: a.get(k) for k in ("market", "side", "score", "grade", "misses", "flags")}
+                n, _ = ab.send_push(ctx["subs"][pref], [(row, push)], now)
+                ctx["pushed"] += n
+            except Exception as e:
+                rt.log(f"도착 알림 푸시 실패 ({ab.why(e)})")
+        if kakao_on and str(a["id"]) in tk:
+            try:
+                ctx["token"] = ctx["token"] or rt.base.get_access_token()
+                rt.send_short(ctx["token"], text)
+                ctx["kakao"] += 1
+                time.sleep(1)
+            except Exception as e:
+                rt.log(f"도착 알림 카톡 실패 ({type(e).__name__})")
+
+    fired = xfired = 0
+    # 1) 매수가 도착
+    for a in [a for a in live if a in live_w]:
+        if fired >= MAX_FIRE:
+            break
         try:
-            since = pd.Timestamp(a["created_at"]).tz_convert("UTC") + timedelta(minutes=5)   # 알림이 나온 봉은 빼요
+            since = _ts(a["created_at"]) + timedelta(minutes=5)   # 알림이 나온 봉은 빼요
             last = pw.touched(data.get(a["yt"]), "down", float(a["buy"]), since, now)
         except Exception:
             last = None
-        if last is not None and last > float(a["stop"]):         # 손절가 아래로 빠진 경우는 안 보냄
-            hits.append((a, last))
-    if not hits:
-        return f" · 매수가 도착 대기 {len(wait)}개"
-    tk = book["flags"].get("tk") or {}
-    use_kakao = rt.S.get("카톡_매수가_도착", True)
-    subs = None
-    fired = pushed = kakao = 0
-    token = None
-    for a, last in hits[:MAX_FIRE]:
+        if last is None or last <= float(a["stop"]):             # 손절가 아래로 빠진 경우는 안 보냄
+            continue
         sname = pw.us_name(rt, now) if a["market"] == "us" else ""
         try:
-            first = ab.touch_alert(a["id"], {"at": now.isoformat(), "px": float(last)})
+            if not ab.touch_alert(a["id"], {"at": now.isoformat(), "px": float(last)}):
+                continue
         except Exception as e:
             rt.log(f"매수가 도착 표시 실패 ({ab.why(e)})")
             continue
-        if not first:
-            continue
         fired += 1
-        if ab.VAPID_PRIVATE:
-            try:
-                if subs is None:                                  # '매수가 도착 알림'을 끈 휴대폰은 빼요
-                    subs = [s for s in ab.get_subs() if (s.get("prefs") or {}).get("touch", True) is not False]
-                row = {k: a.get(k) for k in ("market", "side", "score", "grade", "misses", "flags")}
-                n, _ = ab.send_push(subs, [(row, push_of(a, last, sname))], now)
-                pushed += n
-            except Exception as e:
-                rt.log(f"매수가 도착 푸시 실패 ({ab.why(e)})")
-        if use_kakao and str(a["id"]) in tk:
-            try:
-                token = token or rt.base.get_access_token()
-                rt.send_short(token, kakao_of(rt, a, last, sname))
-                kakao += 1
-                time.sleep(1)
-            except Exception as e:
-                rt.log(f"매수가 도착 카톡 실패 ({type(e).__name__})")
-    return f" · 매수가 도착 {fired}건 (푸시 {pushed}건 · 카톡 {kakao}건)" if fired else f" · 매수가 도착 대기 {len(wait)}개"
+        deliver(a, push_of(a, last, sname), kakao_of(rt, a, last, sname), "touch", rt.S.get("카톡_매수가_도착", True))
+    # 2) 매도가 · 손절가 도착 (이번 실행에 막 도착한 것은 다음 실행부터)
+    for a in [a for a in live if a in live_h]:
+        if xfired >= MAX_FIRE:
+            break
+        try:
+            x, last, notify = exit_step(a, data.get(a["yt"]), now, rt.HOLD_DAYS, rt.RUN_DAYS)
+        except Exception as e:
+            rt.log(f"매도가 확인 실패 ({type(e).__name__})")
+            continue
+        if not x:
+            continue
+        expect = exit_state(a).get("st", "")
+        try:
+            if not set_exit(a["id"], expect, x):
+                continue
+        except Exception as e:
+            rt.log(f"매도가 표시 실패 ({ab.why(e)})")
+            continue
+        if not notify:
+            continue
+        xfired += 1
+        sname = pw.us_name(rt, now) if a["market"] == "us" else ""
+        deliver(a, exit_push(a, x, last, sname), exit_kakao(rt, a, x, last, sname), "exit", rt.S.get("카톡_매도가_도착", True))
+    parts = []
+    if fired:
+        parts.append(f"매수가 도착 {fired}건")
+    if xfired:
+        parts.append(f"매도가·손절가 도착 {xfired}건")
+    if parts:
+        return f" · {' · '.join(parts)} (푸시 {ctx['pushed']}건 · 카톡 {ctx['kakao']}건)"
+    return f" · 도착 알림 대기 {len(wait)}개 · 보유 {len(hold)}개"
