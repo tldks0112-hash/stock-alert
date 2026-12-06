@@ -809,7 +809,7 @@ html[data-theme="dark"] .warn-t, html[data-theme="dark"] .xt.warn, html[data-the
 .xt.ok { background: rgba(240, 68, 82, .10); color: var(--red-ink); }
 a.card.cancelled { opacity: .78; }
 a.card.cancelled .vals strong { text-decoration: line-through; text-decoration-thickness: 1px; }
-.cbanner { margin: 0 0 12px; line-height: 1.55; }
+.cbanner, .tbanner { margin: 0 0 12px; line-height: 1.55; }
 .xsec .sub-h { margin: 14px 0 4px; }
 .xsec .sub-h:first-of-type { margin-top: 6px; }
 .xrow { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; row-gap: 2px; padding: 6px 0; font-size: 14px; border-bottom: 1px solid var(--chip); }

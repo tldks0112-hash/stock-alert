@@ -17,7 +17,7 @@
   var MISS = { '시장약세': '시장 흐름 약함', '추세약세': '종목 추세 약함', '이미오름': '이미 많이 오름', '변동큼': '변동성 큼',
     '실적임박': '실적 발표 임박', '기록부족': '과거 기록 부족', '과거손실': '과거 성적 손실', '🟢연속손실': '최근 연속 손실' };
   var GRADE_RANK = { '낮음': 0, '보통': 1, '높음': 2 };
-  var DEFAULT_PREFS = { markets: ['kr', 'us', 'crypto'], minGrade: '보통', sell: true, sellAll: false, quiet: false, brief: true, recap: true, wallst: true, hilo: true, preset: '', rules: null, protect: null };
+  var DEFAULT_PREFS = { markets: ['kr', 'us', 'crypto'], minGrade: '보통', sell: true, sellAll: false, quiet: false, touch: true, brief: true, recap: true, wallst: true, hilo: true, preset: '', rules: null, protect: null };
   // 매수 알림 조건: 안전 점검 지표 5가지 + 과거 성적 1가지 + 신호 점수
   var GUARDS = [
     ['시장', '시장이 하락장이 아닐 때만', '미장은 S&P500·나스닥, 국장은 코스피·코스닥, 코인은 비트코인 추세로 상승장·횡보장·하락장을 나눠요. 반도체 종목은 SOX 지수까지 함께 봐요'],
@@ -292,6 +292,7 @@
     dn_buy: '주가는 내렸는데 외국인·기관은 순매수 (모으는 중일 수 있어요)', dn_ok: '주가 하락 + 외국인·기관 매도 (방향 일치 · 약세)' };
   function protectOn(p, k) { var x = p && p.protect; return !(x && x[k] === false); }
   function cancelOf(a) { return a && a.flags && typeof a.flags === 'object' && a.flags.cancel ? a.flags.cancel : null; }
+  function touchOf(a) { return a && a.side === 'buy' && a.flags && typeof a.flags === 'object' && a.flags.touch && !a.flags.cancel ? a.flags.touch : null; }   // 매수 기준가 도착 (서버가 5분마다 확인)
   function protectOk(a, p) {
     if (a.side !== 'buy') return true;
     var f = a.flags && typeof a.flags === 'object' ? a.flags : null;
@@ -314,6 +315,8 @@
     if (a.side !== 'buy') return '';
     var f = a.flags && typeof a.flags === 'object' ? a.flags : {}, x = f.x || {}, out = [];
     if (cancelOf(a)) out.push('<i class="xt bad">매수 신호 취소 · 돌파 실패</i>');
+    var tc = touchOf(a);
+    if (tc) out.push('<i class="xt ok">🎯 매수가 도착 ' + esc(tLabel(tc.at)) + '</i>');
     if (weakMk(a.market)) out.push('<i class="xt bad">과거 성적 나쁨</i>');
     if (f['장세'] === '하락장') out.push('<i class="xt bad">시장 하락장</i>');
     else if (f['장세'] === '횡보장') out.push('<i class="xt">시장 횡보장</i>');
@@ -1195,7 +1198,7 @@
     var xs = iss && iss.items ? iss.items.filter(function (x) { return x && x.t && /^https:\/\//.test(x.u || ''); }) : [];
     if (!xs.length) return '';
     if (n === 1) xs = xs.slice().sort(function (a, b) { return (b.k ? 1 : 0) - (a.k ? 1 : 0); });
-    var th = iss.theme ? '<p class="small isth">ETF라서 ' + esc(iss.theme) + ' 분야 이슈로 보여 줘요.</p>' : '';
+    var th = iss.theme ? '<p class="small isth">ETF라서 ' + esc(iss.theme) + ' 분야 이슈로 보여 줘요.' + (iss.inv ? ' 인버스(하락에 거는 ETF)라서 분야 호재는 악재로, 악재는 호재로 바꿔 표시했어요.' : '') + '</p>' : '';
     return '<div class="arts' + (n === 1 ? ' one' : '') + '">' + (n === 1 ? '' : th) + xs.slice(0, n || 4).map(function (x) {
       return artRow(x, { tag: iss.theme ? '분야' : '', lead: n !== 1 && n !== 2 });
     }).join('') + '</div>';
@@ -1214,7 +1217,7 @@
       var more = xs.length - 1, isOpen = !!open[h.id];
       var cnt = [I.good ? '<span class="red">호재 ' + I.good + '</span>' : '', I.bad ? '<span class="blue">악재 ' + I.bad + '</span>' : ''].filter(Boolean).join(' · ') || '이슈 ' + xs.length;
       return '<div class="isgrp"><button class="isname" data-act="hjump" data-v="' + esc(h.id) + '"><b>' + esc(h.name) + '</b><small>' + cnt + '</small><em aria-hidden="true">›</em></button>' +
-        (I.theme ? '<p class="small isth">ETF라서 ' + esc(I.theme) + ' 분야 이슈예요</p>' : '') +
+        (I.theme ? '<p class="small isth">ETF라서 ' + esc(I.theme) + ' 분야 이슈예요' + (I.inv ? ' · 인버스라 호재·악재를 반대로 표시' : '') + '</p>' : '') +
         '<div class="arts">' + xs.slice(0, isOpen ? 4 : 1).map(function (x) { return artRow(x, { tag: I.theme ? '분야' : '', lead: !isOpen }); }).join('') + '</div>' +
         (more > 0 ? '<button class="ismore" data-act="issmore" data-v="' + esc(h.id) + '">' + (isOpen ? '접기' : '이슈 ' + Math.min(more, 3) + '개 더 보기') + '</button>' : '') + '</div>';
     };
@@ -2595,6 +2598,8 @@
     var head = top('<span class="navback"><a class="icon-btn" href="#/" aria-label="뒤로">' + ICON.back + '</a><span class="ntitle">' + (a ? (a.side === 'buy' ? '매수 타점' : '매도 타점') : '타점') + '</span></span>');
     if (!a) return head + '<main class="page"><p class="empty">' + (S.feed ? '이 타점은 3일이 지나 목록에서 빠졌어요.' : '불러오는 중…') + '</p><a class="btn ghost" href="#/">목록으로</a></main>' + menu('home');
     var m = a.market, buy = a.side === 'buy', out = [], cx = cancelOf(a);
+    var tcx = touchOf(a);
+    if (tcx) out.push('<p class="info tbanner">🎯 <b>매수 기준가에 닿았어요</b> · ' + esc(tLabel(tcx.at)) + (tcx.px ? ' ' + money(m, tcx.px) : '') + '. 알림 뒤 시간이 지났으니 지금 차트와 안전 점검을 한 번 더 보고 정하세요. 손절가는 꼭 지키세요.</p>');
     if (cx) out.push('<p class="warn cbanner"><b>매수 신호가 취소됐어요</b> · ' + esc(tLabel(cx.at)) + ' 돌파했던 가격 아래로 다시 내려왔어요 (가짜 돌파 가능성). 아직 안 샀다면 사지 마세요. 이미 샀다면 손절가를 꼭 지키세요.</p>');
     out.push('<section class="card"><div class="name" style="font-size:13px;font-weight:400;color:var(--mut)"><span class="side ' + (buy ? 'buy">매수' : 'sell">매도') + '</span>' + esc(where(a)) + '</div>' +
       (extTag(a) ? '<p class="info" style="margin:0 0 8px">' + extTag(a) + ' 알림이에요 ' + tipBtn('ext') + '</p>' : '') + '<h1 style="margin:0;font-size:22px">' + esc(a.name) + '</h1><div class="big-price"><strong>' + money(m, a.price) + '</strong><span class="small">알림 때 가격</span></div>' + chartBox(a, ((S.feed && S.feed.alerts) || []).filter(function (x) { return akey(x) === akey(a); })) +
@@ -2611,7 +2616,7 @@
       var steps = a.half
         ? ['<b>' + money(m, a.sell) + '</b>에서 절반을 팔아요', '남은 절반은 손절가를 <b>산 가격</b>으로 올려요', '오른 뒤 고점에서 <b>' + money(m, a.trail) + '</b> 빠지면 나머지를 팔아요']
         : ['<b>' + money(m, a.sell) + '</b>에서 팔아요', '<b>' + money(m, a.stop) + '</b>에 닿으면 손절해요'];
-      out.push('<section class="card"><h2>매매 계획</h2><div class="boxes"><div class="box r"><span>매수 기준가 · ' + (gap > 1 ? gap.toFixed(1) + '% 위, 대기' : '지금 가능') + '</span><strong>' + money(m, a.buy) + '</strong><em>' + esc(a.qty || '') + '</em></div>' +
+      out.push('<section class="card"><h2>매매 계획</h2><div class="boxes"><div class="box r"><span>매수 기준가 · ' + (tcx ? '도착 ' + esc(tLabel(tcx.at)) : gap > 1 ? gap.toFixed(1) + '% 위, 대기' : '지금 가능') + '</span><strong>' + money(m, a.buy) + '</strong><em>' + esc(a.qty || '') + '</em></div>' +
         '<div class="box b"><span>손절가</span><strong>' + money(m, a.stop) + '</strong><em>' + (a.loss ? '닿으면 손실 -' + money(m, a.loss) : '') + '</em></div></div>' +
         '<ol class="steps">' + steps.map(function (s, i) { return '<li><i>' + (i + 1) + '</i><span>' + s + '</span></li>'; }).join('') + '</ol>' +
         (weakMk(m) ? weakNote(m) : '') + '</section>');
@@ -2837,8 +2842,9 @@
       sw('mk-kr', mk.indexOf('kr') >= 0, '국장', '평일 09:15 ~ 15:20') + sw('mk-us', mk.indexOf('us') >= 0, '미장', '프리마켓 18:00 ~ 애프터마켓 다음 날 10:00 (한국 시간, 서머타임 1시간 빠름)') +
       sw('mk-crypto', mk.indexOf('crypto') >= 0, '코인', '24시간') + sw('quiet', p.quiet, '방해 금지', '밤 12시 ~ 아침 7시는 조용히') + '</section>' +
       (function () {
-        var kinds = [p.sell, p.brief, mk.indexOf('kr') >= 0 ? p.recap : null, p.wallst, p.hilo !== false].filter(function (v) { return v !== null; }), onN = kinds.filter(Boolean).length;
-        return '<details class="card acc kinds"' + (S.kindsOpen ? ' open' : '') + '><summary data-kinds="1"><span><b>받을 알림 종류</b><small class="small">' + kinds.length + '가지 중 ' + onN + '가지 켬 · 매도 · 브리핑 · 요약 · 월가 픽 · 신고가</small></span><span class="chev" aria-hidden="true"></span></summary><div class="accb list inner">' +
+        var kinds = [p.touch !== false, p.sell, p.brief, mk.indexOf('kr') >= 0 ? p.recap : null, p.wallst, p.hilo !== false].filter(function (v) { return v !== null; }), onN = kinds.filter(Boolean).length;
+        return '<details class="card acc kinds"' + (S.kindsOpen ? ' open' : '') + '><summary data-kinds="1"><span><b>받을 알림 종류</b><small class="small">' + kinds.length + '가지 중 ' + onN + '가지 켬 · 매수가 도착 · 매도 · 브리핑 · 요약 · 월가 픽 · 신고가</small></span><span class="chev" aria-hidden="true"></span></summary><div class="accb list inner">' +
+          sw('touch', p.touch !== false, '매수가 도착 알림', '매수 알림 뒤 가격이 매수 기준가까지 내려오면 한 번 더 알려 드려요 · 알림 하나에 한 번만') +
           sw('sell', p.sell, '매도 알림', '최근 7일 안에 매수 알림이 나간 종목이나 보유 중인 종목만 받아요 · 3일 뒤 실제로 내린 건 절반쯤이에요') +
       (p.sell ? sw('sellAll', p.sellAll, '모든 종목 매도 알림', '다른 종목도 갖고 있다면 켜 주세요 · 알림이 많아져요') : '') +
       sw('brief', p.brief, '아침 브리핑', '매일 아침 8시쯤 밤사이 시장 요약 (일요일 쉼)') +
@@ -2910,7 +2916,7 @@
       sec('내 보유 탭', '<ul><li><b>+ 종목 추가</b>로 가진 종목을 넣어요. 국장·미장·코인 아무 종목이나 돼요. 수량과 평균 단가는 이 휴대폰에만 저장돼요 (설정에서 로그인하면 계정에도 저장).</li><li><b>확률 계산에 쓸 지표</b>를 고르면, 그 지표들이 지금과 같았던 지난 5년의 날들에서 1·5·20거래일 뒤 실제로 오른 비율을 보여 줘요.</li><li><b>표본 적음</b>이 붙으면 비슷한 날이 적어서 숫자가 흔들리기 쉬워요. 지표를 줄여 보세요.</li><li>상승 확률은 대부분 50% 근처예요. 평소 상승 비율과 비교해서 보세요. 미래를 보장하지 않아요.</li><li><b>…에서 보기</b>를 누르면 <b>설정 → 증권사 · 거래소 앱</b>에서 고른 앱이 열리고 종목 코드가 복사돼요. 주식 10곳, 코인은 국내 4곳·해외 5곳(바이낸스·바이비트·OKX·비트겟·코인베이스) 중에 고를 수 있어요.</li><li>미장 종목은 프리마켓·애프터마켓 때 시간외 가격을 카드 위에 따로 보여 줘요. 데이마켓(주간거래) 가격은 받을 수 있는 자료가 없어요.</li><li>종목을 지우면 아래에 <b>되돌리기</b>가 5초 동안 떠요. 보유·타점·월가 픽 화면은 맨 위에서 아래로 당기면 새로 불러와요.</li><li>카드 아래에 그 종목의 최근 뉴스 제목이 나와요. 1시간 안에 나온 기사에는 <b>속보</b>가 붙어요.</li><li><b>지금 상태</b>의 %는 지난 1년 중 오늘보다 약했던 날의 비율이에요. 80%면 1년 중 상위 20% 수준이에요.</li><li><b>종목 분석</b>을 누르면 <b>투자 원칙으로 보기</b>가 나와요. 상승 추세·신고가 돌파·실적 주도주·우량 기업·안전마진·성장 대비 적정가, 널리 알려진 6가지 원칙을 몇 % 충족하는지 보여 줘요. 특정 인물이나 단체와 관계없는 점검표예요.</li><li>가진 종목이 아니어도 수량 없이 넣으면 <b>관심</b> 묶음에 들어가요.</li><li>카드의 오각형은 상승 힘·안정감·가격 매력·성장성·재무 건강 5가지를 0~100으로 그린 거예요. 가운데 숫자는 평균(종합 점수)이고 참고용이에요.</li></ul>') +
       sec('시장 탭', li(['<b>24시간 시세</b>: 국장·미장이 닫힌 밤과 주말에도 바이낸스에서 24시간 거래되는 주식 선물 가격으로 장 마감 뒤 움직임을 보여 줘요. 국장·미장을 골라 보고, 누르면 차트가 열려요.', '<b>월가 픽</b>: 미국 큰 기관이 SEC에 낸 보유 공시(13F)를 모아 많이 산 종목을 보여 줘요.'])) +
       sec('메뉴 위 선물 막대', '<ul><li><b>코스피200 선물</b>(밤에는 야간선물) 가격과 S&P500 · 나스닥100 · 다우 <b>지수 선물</b>의 등락을 보여 줘요. 코스피200 선물을 받지 못하면 미국에 상장된 한국 ETF(EWY)로 대신 보여 줘요. 밤(오후 6시 ~ 아침 6시)에는 <b>야간 선물</b>로 표시돼요.</li><li>누르면 가격, 오늘 흐름 그래프, 기준 시각이 펼쳐져요. 5분마다 새로 받고, 거래소 기준 약 10분 늦은 값이에요.</li></ul>') +
-      sec('알림이 오면 이 순서로', '<ol><li>앱에서 매수 기준가·손절가를 확인해요.</li><li>증권사 앱에서 <b>현재가</b>를 꼭 다시 봐요. 국장 시세는 늦을 수 있어요.</li><li>지정가로 주문해요. 한 종목에 돈을 너무 많이 넣지 않아요.</li><li>손절가에 알림이나 주문을 걸어 둬요.</li><li>샀다면 타점 화면에서 <b>내 보유에 넣기</b>로 수량과 단가를 넣어요.</li></ol>') +
+      sec('알림이 오면 이 순서로', '<ol><li>앱에서 매수 기준가·손절가를 확인해요.</li><li>증권사 앱에서 <b>현재가</b>를 꼭 다시 봐요. 국장 시세는 늦을 수 있어요.</li><li>지정가로 주문해요. 한 종목에 돈을 너무 많이 넣지 않아요.</li><li>손절가에 알림이나 주문을 걸어 둬요.</li><li>매수 기준가가 지금 가격보다 아래라면 기다려요. 가격이 기준가까지 내려오면 <b>🎯 매수가 도착</b> 알림이 한 번 더 와요 (알림 뒤 약 2거래일 · 코인 16시간 안).</li><li>샀다면 타점 화면에서 <b>내 보유에 넣기</b>로 수량과 단가를 넣어요.</li></ol>') +
       sec('지표 설정 · 모의 투자', li(['<b>지표 설정</b> 탭에서 받을 매수 알림 조건을 골라요. 처음이면 <b>기본</b>으로 시작해 보세요.', '<b>모의 투자</b>: 시작하면 그 뒤로 내 조건에 맞는 매수 알림이 올 때마다 가상 돈 100만원씩 자동으로 사고팔아요. 매수 기준가에 와야 사고, 매도 기준가·손절가에 닿거나 14일이 지나면 팔아요. 수수료·세금 0.2%를 빼요.', '조건을 바꾸면 그때부터 새 조건으로 따라가요. 기록은 이 휴대폰에만 저장돼요.', '실제 돈은 움직이지 않고, 실제 체결과 다를 수 있어요.'])) +
       sec('장 시간 (한국 시간)', li(['국장 정규장: 평일 09:00 ~ 15:30', '국장 넥스트레이드: 프리마켓 08:00 ~ 08:50 · 애프터마켓 15:40 ~ 20:00 · 국장 차트의 분 화면에 함께 보여요 (옅은 칸)',
         '미장 나스닥 데이마켓(23시간 거래): 2026년 12월 7일(월)부터 평일 11:00 ~ 18:00 · 서머타임 10:00 ~ 17:00 · 나스닥이 직접 여는 야간 세션(뉴욕 21:00 ~ 04:00)이에요. 바로 앞 1시간(10:00 ~ 11:00 · 서머타임 09:00 ~ 10:00)은 쉬는 시간이에요. 증권사마다 주문 받는 시간이 다를 수 있어요', '미장 프리마켓: 18:00 ~ 23:30 · 서머타임 17:00 ~ 22:30',
@@ -3320,6 +3326,7 @@
     sell: function () { var p = prefs(); p.sell = !p.sell; savePrefs(p); },
     quiet: function () { var p = prefs(); p.quiet = !p.quiet; savePrefs(p); },
     sellAll: function () { var p = prefs(); p.sellAll = !p.sellAll; savePrefs(p); },
+    touch: function () { var p = prefs(); p.touch = p.touch === false; savePrefs(p); toast(p.touch ? '매수가 도착 알림을 받아요' : '매수가 도착 알림을 껐어요'); },
     sigall: function (el) { S.sigAll = el.dataset.v === '1'; render(); },
     headall: function () { S.headAll = !S.headAll; render(); },
     brief: function () { var p = prefs(); p.brief = !p.brief; savePrefs(p); toast(p.brief ? '아침 브리핑을 받아요' : '아침 브리핑을 껐어요'); },
