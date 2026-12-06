@@ -59,7 +59,7 @@
     if (t === 'dark' || t === 'light') root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
     var dark = t === 'dark' || (t !== 'light' && darkMQ && darkMQ.matches);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', dark ? '#181B21' : '#FFFFFF');
+    if (meta) meta.setAttribute('content', dark ? '#000000' : '#F2F2F7');
   }
   applyTheme();
   if (darkMQ) { if (darkMQ.addEventListener) darkMQ.addEventListener('change', applyTheme); else if (darkMQ.addListener) darkMQ.addListener(applyTheme); }
@@ -126,6 +126,7 @@
     ok: '<svg viewBox="0 0 24 24" fill="none" stroke="#0B6E3F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="통과"><path d="M5 12l5 5 9-10"/></svg>',
     no: '<svg viewBox="0 0 24 24" fill="none" stroke="#A63F0A" stroke-width="2.6" stroke-linecap="round" role="img" aria-label="부족"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     logo: '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="타점노트 로고"><path d="M3 17l5-5 4 4 8-9"/><circle cx="20" cy="7" r="1.6" fill="#FF6B6B" stroke="none"/></svg>',
+    market: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7.5 14.5l3.5-4 3 3 5-6.5"/></svg>',
     list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
     bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5L12 4l9 5.5"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20h18"/></svg>',
     chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l4-4 3 3 5-6"/></svg>',
@@ -458,7 +459,7 @@
   function statSection(p) {
     var R = curStats(p), mks = ['kr', 'us', 'crypto'].filter(function (mk) { return p.markets.indexOf(mk) >= 0; });
     var per = R && R.data ? spanText(mks.map(function (mk) { return R.data[mk]; })) : '';
-    var head = '<div class="line"><h2 style="font-size:15px">내 설정 예상 성적</h2><span class="small">' + (per ? per + ' ' : '과거 ') + '백테스트</span></div>';
+    var head = '<div class="line"><h2>내 설정 예상 성적</h2><span class="small">' + (per ? per + ' ' : '과거 ') + '백테스트</span></div>';
     var msg = !p.rules ? '아래에서 <b>기본</b>이나 <b>직접 설정</b>을 고르면 수익성과 안정성이 나와요.'
       : !LIVE ? '앱 연결 후 과거 성적이 여기에 나와요.'
       : !mks.length ? '설정에서 국장·미장·코인을 모두 꺼 두었어요.'
@@ -573,7 +574,7 @@
           '<em>' + x.tags.map(esc).join(' · ') + '</em></button>';
       }).join('') + '</div></div>';
     }).join('');
-    return '<section class="card movers"><div class="line"><h2 style="font-size:15px">오늘 눈에 띄는 종목</h2><button class="x" data-act="mvhide" aria-label="오늘 닫기">' + ICON.x + '</button></div>' +
+    return '<section class="card movers"><div class="line"><h2>오늘 눈에 띄는 종목</h2><button class="x" data-act="mvhide" aria-label="오늘 닫기">' + ICON.x + '</button></div>' +
       '<p class="small" style="margin:0 0 6px">주요 종목과 감시 종목 중 급등·급락, 거래량 급증, 1년 신고가·신저가예요. 누르면 관심에 넣을 수 있어요.</p>' + rows + hb + '</section>';
   }
   function recapCard(r) {
@@ -592,7 +593,7 @@
         '<em>' + (x.tags || []).map(esc).join(' · ') + '</em></button>';
     }).join('');
     var title = r.kind === 'close' ? '🔔 국장 마감 요약' : '🕧 점심 시장 요약';
-    return '<section class="card brief recap"><div class="line"><h2 style="font-size:15px">' + title + '</h2><span class="small">' + hm(r.at) +
+    return '<section class="card brief recap"><div class="line"><h2>' + title + '</h2><span class="small">' + hm(r.at) +
       ' <button class="x" data-act="recaphide" aria-label="요약 닫기">' + ICON.x + '</button></span></div>' +
       '<div class="idx">' + idx + '</div>' + rows.join('') + (mv ? '<div class="mvs" style="margin-top:6px">' + mv + '</div>' : '') + '</section>';
   }
@@ -611,14 +612,14 @@
     if (flow) rows.push('<div class="line"><span>시장 흐름</span><span>' + flow + '</span></div>');
     rows.push('<div class="line"><span>새 타점 (24시간)</span><b>매수 ' + (a.buy || 0) + ' · 매도 ' + (a.sell || 0) + '</b></div>');
     if (b.earn && b.earn.length) rows.push('<div class="line"><span>실적 예정</span><b style="text-align:right">' + b.earn.slice(0, 4).map(function (e) { return esc(e.name) + ' ' + e.day.slice(5).replace('-', '/'); }).join(', ') + '</b></div>');
-    return '<section class="card brief"><div class="line"><h2 style="font-size:15px">☀️ 아침 브리핑</h2><span class="small">' + kst(d, { month: 'numeric', day: 'numeric' }).replace(/\.\s*/g, '/').replace(/\/$/, '') + '(' + wd + ') ' + hm(b.at) +
+    return '<section class="card brief"><div class="line"><h2>☀️ 아침 브리핑</h2><span class="small">' + kst(d, { month: 'numeric', day: 'numeric' }).replace(/\.\s*/g, '/').replace(/\/$/, '') + '(' + wd + ') ' + hm(b.at) +
       ' <button class="x" data-act="briefhide" aria-label="오늘 브리핑 닫기">' + ICON.x + '</button></span></div>' +
       (idx ? '<div class="idx">' + idx + '</div>' : '') + rows.join('') + '</section>';
   }
 
 
   // ---------- 카드 공유 (이미지 + 글, 안 되면 글만 / 이미지 저장) ----------
-  var SHARE_FONT = "'IBM Plex Sans KR', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
+  var SHARE_FONT = "-apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif";
   function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
   function fitText(c, t, max, size, weight) {
     var sz = size;
@@ -680,7 +681,7 @@
   function appUrl() { return location.origin + location.pathname.replace(/index\.html$/, ''); }
   function shareSpec(sp) {
     var text = sp.text + '\n\n투자 참고용 정보예요 (투자자문 아님) · 타점노트';
-    var ready = document.fonts && document.fonts.load ? Promise.all([document.fonts.load('700 40px "IBM Plex Sans KR"'), document.fonts.load('500 30px "IBM Plex Sans KR"')]).catch(function () {}) : Promise.resolve();
+    var ready = Promise.resolve();                 // 휴대폰 기본 글꼴을 써서 따로 받을 글꼴이 없어요
     return ready.then(function () { return drawShare(sp); }).then(function (blob) {
       var file = blob && typeof File === 'function' ? new File([blob], 'tajeomnote.png', { type: 'image/png' }) : null;
       if (file && navigator.canShare && navigator.canShare({ files: [file] })) return navigator.share({ files: [file], title: sp.title, text: text });
@@ -726,7 +727,7 @@
   function holdBox(a) {                 // 타점 상세 화면 아래: 내 보유와 연결
     if (!a.yt) return '';
     var h = holds().filter(function (x) { return x.yt === a.yt; })[0];
-    if (h) return '<section class="card' + (+h.qty > 0 ? ' held' : '') + '"><div class="line"><h2 style="font-size:15px">' + (+h.qty > 0 ? '내가 보유 중이에요' : '관심 종목이에요') + '</h2>' +
+    if (h) return '<section class="card' + (+h.qty > 0 ? ' held' : '') + '"><div class="line"><h2>' + (+h.qty > 0 ? '내가 보유 중이에요' : '관심 종목이에요') + '</h2>' +
       (+h.qty > 0 ? '<span class="tag">' + (+h.qty).toLocaleString('ko-KR', { maximumFractionDigits: 6 }) + (a.market === 'crypto' ? '개' : '주') + '</span>' : '') + '</div>' +
       (function () {                     // 평단가와 지금(없으면 알림 때) 가격 비교
         if (!(+h.avg > 0)) return '';
@@ -737,7 +738,7 @@
       })() +
       '<a class="btn ghost" href="#/hold">내 보유에서 보기</a></section>';
     var cd = a.market === 'kr' ? a.yt.split('.')[0] : a.market === 'crypto' ? a.yt.replace('-KRW', '') : a.yt;
-    return '<section class="card"><h2 style="font-size:15px">내 보유</h2><p class="small" style="margin:0 0 8px">샀다면 수량과 단가를 넣어 두세요. 손익과 종목 분석을 볼 수 있어요.</p>' +
+    return '<section class="card"><h2>내 보유</h2><p class="small" style="margin:0 0 8px">샀다면 수량과 단가를 넣어 두세요. 손익과 종목 분석을 볼 수 있어요.</p>' +
       '<button class="btn ghost" data-act="mvpick" data-v="' + esc(a.yt) + '" data-m="' + a.market + '" data-n="' + esc(a.name) + '" data-c="' + esc(cd) + '">내 보유에 넣기</button></section>';
   }
 
@@ -1220,7 +1221,7 @@
     var body = mk === 'all'
       ? ['kr', 'us', 'crypto'].map(function (k) { var xs = view.filter(function (h) { return h.market === k; }); return xs.length ? '<p class="gsub">' + MARKET[k] + ' <span>' + xs.length + '</span></p>' + sort(xs).map(row).join('') : ''; }).join('')
       : sort(view).map(row).join('');
-    return '<section class="card hglance"><div class="line"><h2 style="font-size:15px">한눈에 보기</h2><span class="small">누르면 자세히 · 평단 대비는 오른쪽</span></div>' + body + '</section>';
+    return '<section class="card hglance"><div class="line"><h2>한눈에 보기</h2><span class="small">누르면 자세히 · 평단 대비는 오른쪽</span></div>' + body + '</section>';
   }
   function pageHold() {
     var list = holds(), D = S.han && S.han.data, an = (D && D.an) || {}, prob = D && D.prob, NW = (D && D.news) || {};
@@ -1244,7 +1245,7 @@
       return '<div class="sumrow"><span>' + label + '</span><strong data-roll="sum:' + k + '">' + amt(u, t[0]).replace('+', '') + '</strong><b class="' + tone(t[1]) + '" data-roll="sumpl:' + k + '">' + amt(u, t[1]) + ' (' + pct(t[2] ? t[1] / t[2] * 100 : 0) + ')</b></div>' +
         (t[3] ? '<div class="sumday"><span>오늘</span><b class="' + tone(t[3]) + '">' + amt(u, t[3]) + ' (' + pct(base ? t[3] / base * 100 : 0) + ')</b></div>' : '');
     };
-    var sum = tot.kr[0] || tot.us[0] || tot.crypto[0] ? '<section class="card sumcard"><h2 style="font-size:15px">내 평가 금액</h2>' + sumRow('kr', '국장') + sumRow('us', '미장') + sumRow('crypto', '코인') + '</section>' : '';
+    var sum = tot.kr[0] || tot.us[0] || tot.crypto[0] ? '<section class="card sumcard"><h2>내 평가 금액</h2>' + sumRow('kr', '국장') + sumRow('us', '미장') + sumRow('crypto', '코인') + '</section>' : '';
     var card = function (h) { return holdCard(h, an[h.yt], prob, NW[h.yt]); };
     var mtabs = list.length ? '<div class="seg four hmtabs" role="tablist" aria-label="시장">' + HMK.map(function (q) {
       var n = q[0] === 'all' ? list.length : cnt[q[0]], on = q[0] === mk;
@@ -1262,7 +1263,7 @@
       : (S.han && S.han.err && !D ? '<p class="info">분석을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</p>' : '') + sum + holdGlance(view, an, mk) + issueCard(view, an, NW) + groups +
         '<section class="card"><details' + (S.hindOpen ? ' open' : '') + '><summary class="dsum">확률 계산에 쓸 지표 <small>' + sel.length + '개 선택</small></summary>' +
         '<p class="small" style="margin:8px 0 0">고른 지표가 지금과 같았던 날을 과거에서 찾아, 며칠 뒤 실제로 오른 비율을 보여 줘요. 많이 고를수록 비슷한 날이 줄어요.</p>' + chips + '</details></section>';
-    return top('<span style="font-size:18px;font-weight:700">내 보유</span>', '<a class="btn small-btn" href="#/hold/add">+ 종목 추가</a>') + demoBar() +
+    return top('<h1 class="ltitle">내 보유</h1>', '<a class="btn small-btn" href="#/hold/add">+ 종목 추가</a>') + demoBar() +
       '<main class="page">' + brokerBar() + mtabs + body +
       paMeter() + '<p class="foot-note">점수와 원칙 점검은 지난 데이터로 계산한 참고 지표예요. 사거나 팔라는 뜻이 아니에요. 국장 시세는 15~20분 늦을 수 있어요. 오른 비율은 같은 시장 종목들의 최근 5년 일봉에서 지표 상태가 지금과 같았던 날 이후의 실제 결과이고, 앞으로를 보장하지 않아요. ' + (session() ? '로그인해서 수량과 단가도 계정에 저장 중이에요.' : '수량과 단가는 이 휴대폰에만 저장되고, 서버에는 종목 코드만 보내요.') + '</p></main>' + menu('hold');
   }
@@ -1354,7 +1355,7 @@
         '<label>시장<select name="market"><option value="KS">국장 코스피</option><option value="KQ">국장 코스닥</option><option value="us">미장</option><option value="crypto">코인</option></select></label>' +
         '<label>종목 코드 (예: 005930, AAPL, BTC)<input name="code" required maxlength="12" autocomplete="off"></label>' +
         '<label>이름<input name="name" required maxlength="40"></label><button class="btn" type="submit">다음</button></form></details>' + bulkCard();
-    return top('<span style="display:flex;align-items:center;gap:2px"><a class="icon-btn" href="#/hold" aria-label="뒤로" data-act="hback">' + ICON.back + '</a><span style="font-size:16px;font-weight:700">종목 추가</span></span>') +
+    return top('<span class="navback"><a class="icon-btn" href="#/hold" aria-label="뒤로" data-act="hback">' + ICON.back + '</a><span class="ntitle">종목 추가</span></span>') +
       '<main class="page">' + form + '</main>' + menu('hold');
   }
   function hResults() {
@@ -1643,7 +1644,7 @@
       '바이낸스에 있는 종목만 볼 수 있어요. 투자 참고용이에요.</p>';
   }
   function nightBack(href, title) {
-    return top('<span style="display:flex;align-items:center;gap:2px"><a class="icon-btn" href="' + href + '" aria-label="뒤로">' + ICON.back + '</a><span style="font-size:16px;font-weight:700">' + esc(title) + '</span></span>');
+    return top('<span class="navback"><a class="icon-btn" href="' + href + '" aria-label="뒤로">' + ICON.back + '</a><span class="ntitle">' + esc(title) + '</span></span>');
   }
   function myKrHolds() { var o = {}; holds().forEach(function (h) { var c = krCode(h.yt) || (h.market === 'kr' ? h.code : null); if (c && !o[c]) o[c] = h; }); return o; }
   function nrow(href, name, sub, sp, est, chg, m, pre) {
@@ -1651,6 +1652,13 @@
       '<div class="fv"><b>' + (pre || '') + money(m, est) + '</b><small class="' + tone(chg) + '">' + pct(chg) + '</small></div></a>';
   }
   var N24_TABS = [['kr', '국장'], ['us', '미장'], ['crypto', '코인']];
+  function marketTop(on, right) {         // '시장' 칸: 24시간 시세 · 월가 픽
+    S.mkt = on; store.set('tn_mkt', on);
+    return top('<h1 class="ltitle">시장</h1>', right || '', '<div class="seg mkseg" role="tablist" aria-label="시장 메뉴">' +
+      [['night', '24시간 시세'], ['wall', '월가 픽']].map(function (q) {
+        return '<button role="tab" data-act="mkt" data-v="' + q[0] + '" class="' + (q[0] === on ? 'on' : '') + '" aria-selected="' + (q[0] === on) + '">' + q[1] + (q[0] === 'wall' && wallNew() ? '<i class="dot" aria-label="새 공시"></i>' : '') + '</button>';
+      }).join('') + '</div>');
+  }
   function pageNight() {
     if (!S.n24) { var sv = store.get('tn_n24', 'kr'); S.n24 = N24_TABS.some(function (q) { return q[0] === sv; }) ? sv : 'kr'; }
     var tab = S.n24, U = usNow(), rows = '', head = '', intro = '';
@@ -1676,13 +1684,13 @@
       head = (by24 ? '24시간 전 대비' : '오늘 9시 대비') + '</h2><span class="small">' + (Cn.at ? hm(new Date(Cn.at).toISOString()) + ' 기준 · 20초마다' : '');
       rows = !xs.length ? (Cn.err ? fail : loading) : xs.map(function (x) { return nrow('#/night/c-' + x.c, x.n, '24시간 거래대금 ' + Math.round(x.vol / 1e8).toLocaleString('ko-KR') + '억원', x.sp, x.est, x.chg, 'crypto'); }).join('');
     }
-    var tabs = '<div class="seg seg3 n24tabs" role="tablist" aria-label="시장">' + N24_TABS.map(function (q) {
-      return '<button role="tab" data-act="n24" data-v="' + q[0] + '" class="' + (q[0] === tab ? 'on' : '') + '" aria-selected="' + (q[0] === tab) + '">' + q[1] + '</button>';
+    var tabs = '<div class="ntabs" role="tablist" aria-label="시장">' + N24_TABS.map(function (q) {
+      return '<button role="tab" data-act="n24" data-v="' + q[0] + '" class="tab' + (q[0] === tab ? ' on' : '') + '" aria-selected="' + (q[0] === tab) + '">' + q[1] + '</button>';
     }).join('') + '</div>';
-    return nightBack('#/', '24시간 시세') + '<main class="page">' + tabs +
+    return marketTop('night') + '<main class="page">' + tabs +
       '<section class="card"><p class="small" style="margin:0">' + intro + '</p>' + (U && tab !== 'crypto' ? '<p class="small nus">' + usLine() + '</p>' : '') + '</section>' +
-      '<section class="card"><div class="line"><h2 style="font-size:15px">' + head + '</span></div><div class="nrows">' + rows + '</div></section>' +
-      nightNote(tab) + '</main>' + menu('home');
+      '<section class="card"><div class="line"><h2>' + head + '</span></div><div class="nrows">' + rows + '</div></section>' +
+      nightNote(tab) + '</main>' + menu('market');
   }
   function nightChart(P, o) {             // 24시간 시세 차트: 점선 = 기준가(장 마감 때 · 24시간 전) · 내 평단
     var n = P.length, m = o.m, avg = o.avg;
@@ -1708,12 +1716,12 @@
   }
   function holdOf(pred) { return holds().filter(pred)[0] || null; }
   function pageNightOne(id) {
-    var bad = function (t) { return nightBack('#/night', '24시간 시세') + '<main class="page"><p class="empty">' + t + '</p><a class="btn ghost" href="#/night">목록 보기</a></main>' + menu('home'); };
-    var wait = function (err) { return nightBack('#/night', '24시간 시세') + '<main class="page">' + (err ? '<p class="empty">지금 시세를 받지 못했어요. 잠시 뒤 다시 열어 주세요.</p>' : '<div class="chart sk-chart" aria-hidden="true"><i class="sk"></i></div>') + '</main>' + menu('home'); };
+    var bad = function (t) { return nightBack('#/night', '24시간 시세') + '<main class="page"><p class="empty">' + t + '</p><a class="btn ghost" href="#/night">목록 보기</a></main>' + menu('market'); };
+    var wait = function (err) { return nightBack('#/night', '24시간 시세') + '<main class="page">' + (err ? '<p class="empty">지금 시세를 받지 못했어요. 잠시 뒤 다시 열어 주세요.</p>' : '<div class="chart sk-chart" aria-hidden="true"><i class="sk"></i></div>') + '</main>' + menu('market'); };
     var line = function (a, b, cls) { return '<div class="line"><span>' + a + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + b + '</b></div>'; };
     var plLine = function (m, est, avg) { var pl = (est / avg - 1) * 100; return line('내 평단 대비 <small class="small">' + money(m, avg) + '</small>', pct(pl), tone(pl)); };
     var head = function (sub, name, big, chgTxt, chg) {
-      return '<section class="card"><div class="name" style="font-size:12px;font-weight:400;color:var(--mut)">' + sub + '</div><h1 style="margin:0;font-size:22px">' + esc(name) + '</h1>' +
+      return '<section class="card"><div class="name" style="font-size:13px;font-weight:400;color:var(--mut)">' + sub + '</div><h1 style="margin:0;font-size:22px">' + esc(name) + '</h1>' +
         '<div class="big-price"><strong>' + big + '</strong><span class="' + tone(chg) + '">' + chgTxt + ' ' + pct(chg) + '</span></div>';
     };
     var out;
@@ -1731,7 +1739,7 @@
         '<section class="card"><div class="ilist">' + line('24시간 최고', money('crypto', hiC), 'red') + line('24시간 최저', money('crypto', loC), 'blue') +
         (x ? line('오늘 9시 대비', pct(x.day), tone(x.day)) + line('24시간 거래대금', (x.vol / 1e8).toLocaleString('ko-KR', { maximumFractionDigits: 0 }) + '억원') : '') +
         (avgC ? plLine('crypto', last, avgC) : '') + '</div></section>';
-      return nightBack('#/night/crypto', '24시간 시세') + '<main class="page">' + out + nightNote('crypto') + '<a class="btn ghost" href="#/night/crypto">다른 코인 보기</a></main>' + menu('home');
+      return nightBack('#/night/crypto', '24시간 시세') + '<main class="page">' + out + nightNote('crypto') + '<a class="btn ghost" href="#/night/crypto">다른 코인 보기</a></main>' + menu('market');
     }
     var us = /^us-/.test(id), key = us ? 'us-' + id.slice(3).toUpperCase().replace(/[^A-Z0-9]/g, '') : id;
     if (!us && NIGHT_CODES.indexOf(id) < 0) return bad('이 종목은 바이낸스에 24시간 시세가 없어요.');
@@ -1752,7 +1760,7 @@
       (us ? '' : line('바이낸스 선물 가격 <small class="small">' + esc(it.s) + ' · 달러</small>', '$' + (+it.usd).toLocaleString('en-US', { maximumFractionDigits: 2 }))) +
       line('마지막 값', secHm(it.t)) + '</div>' + (usNow() ? '<p class="small nus">' + usLine() + '</p>' : '') + '</section>';
     var back = us ? '#/night/us' : '#/night/kr';
-    return nightBack(back, '24시간 시세') + '<main class="page">' + out + nightNote(m) + '<a class="btn ghost" href="' + back + '">다른 종목 보기</a></main>' + menu('home');
+    return nightBack(back, '24시간 시세') + '<main class="page">' + out + nightNote(m) + '<a class="btn ghost" href="' + back + '">다른 종목 보기</a></main>' + menu('market');
   }
   // ---------- 공지사항 (app/notices.json) ----------
   function loadNotices() {
@@ -1783,7 +1791,7 @@
         '<div class="accb">' + (Array.isArray(x.body) ? '<ul>' + x.body.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>' : '') + '</div></details>';
     }).join('');
     setTimeout(function () { if (unread()) { markSeen(); document.querySelectorAll('nav.menu .dot').forEach(function (d) { d.remove(); }); } }, 600);
-    return top('<span style="display:flex;align-items:center;gap:2px"><a class="icon-btn" href="#/settings" aria-label="뒤로">' + ICON.back + '</a><span style="font-size:16px;font-weight:700">공지사항</span></span>') +
+    return top('<span class="navback"><a class="icon-btn" href="#/settings" aria-label="뒤로">' + ICON.back + '</a><span class="ntitle">공지사항</span></span>') +
       '<main class="page">' + list + '</main>' + menu('settings');
   }
 
@@ -1825,8 +1833,8 @@
   function fbMineCard() {
     var L = (S.fbm && S.fbm.list) || [];
     if (!fbMine().length) return '';
-    if (!L.length) return '<section class="card"><h2 style="font-size:15px">내가 보낸 의견</h2><p class="small" style="margin:0">' + (S.fbm && S.fbm.loading ? '불러오는 중…' : '아직 답글이 없어요. 답글이 달리면 설정 탭에 빨간 점이 생겨요.') + '</p></section>';
-    return '<section class="card"><h2 style="font-size:15px">내가 보낸 의견 <small class="small">답글은 이 휴대폰에서만 보여요</small></h2>' + L.map(function (f) {
+    if (!L.length) return '<section class="card"><h2>내가 보낸 의견</h2><p class="small" style="margin:0">' + (S.fbm && S.fbm.loading ? '불러오는 중…' : '아직 답글이 없어요. 답글이 달리면 설정 탭에 빨간 점이 생겨요.') + '</p></section>';
+    return '<section class="card"><h2>내가 보낸 의견 <small class="small">답글은 이 휴대폰에서만 보여요</small></h2>' + L.map(function (f) {
       return '<div class="fbrow"><div class="line"><span class="tag">' + esc(f.kind) + '</span><span class="small">' + esc(dayLabel(f.at)) + ' ' + hm(f.at) + '</span></div><p>' + esc(f.body) + '</p>' +
         (f.replies || []).map(function (r) {
           var isNew = S.fbNewUntil != null && r.at > S.fbNewUntil;
@@ -1837,9 +1845,9 @@
   var FB_KINDS = ['좋아요', '불편해요', '오류', '제안', '기타'];
   function pageFeedback() {
     var k = S.fbKind || '제안', sent = S.fbSent;
-    var body = sent ? '<section class="card"><h2 style="font-size:16px">보내 주셔서 고마워요</h2><p class="small" style="margin:0;line-height:1.6">보내 주신 의견은 하나하나 읽고 다음 업데이트에 반영할게요. 개발자 답글이 달리면 설정 탭에 빨간 점이 생겨요' + (S.fbMail !== false && session() && session().user.email ? ' (메일로도 보내 드려요)' : '') + '.</p>' +
+    var body = sent ? '<section class="card"><h2>보내 주셔서 고마워요</h2><p class="small" style="margin:0;line-height:1.6">보내 주신 의견은 하나하나 읽고 다음 업데이트에 반영할게요. 개발자 답글이 달리면 설정 탭에 빨간 점이 생겨요' + (S.fbMail !== false && session() && session().user.email ? ' (메일로도 보내 드려요)' : '') + '.</p>' +
         '<button class="btn ghost" data-act="fbagain" style="margin-top:12px">하나 더 보내기</button></section>'
-      : '<section class="card"><h2 style="font-size:16px">어떤 의견인가요?</h2><div class="picks" role="radiogroup" aria-label="의견 종류">' + FB_KINDS.map(function (x) {
+      : '<section class="card"><h2>어떤 의견인가요?</h2><div class="picks" role="radiogroup" aria-label="의견 종류">' + FB_KINDS.map(function (x) {
           return '<button role="radio" aria-checked="' + (x === k) + '" class="' + (x === k ? 'on' : '') + '" data-act="fbkind" data-v="' + x + '">' + x + '</button>';
         }).join('') + '</div>' +
         '<form data-form="feedback" class="jform" style="margin-top:12px"><label>내용 <small class="small">2~1000자</small><textarea name="body" rows="6" maxlength="1000" placeholder="' +
@@ -1849,7 +1857,7 @@
         '<p class="small" style="margin:10px 0 0;line-height:1.6">' + (session() ? '로그인한 상태라 의견이 계정과 연결돼요. ' : '이름이나 연락처는 받지 않아요. ') +
         '개발자 답글은 이 화면 아래 \'내가 보낸 의견\'에서 볼 수 있어요. 보낸 의견은 서비스 개선에만 쓰고 1년 뒤 지워요.</p></section>';
     setTimeout(function () { loadFbMine(false, true); }, 0);
-    return top('<span style="display:flex;align-items:center;gap:2px"><a class="icon-btn" href="#/settings" aria-label="뒤로">' + ICON.back + '</a><span style="font-size:16px;font-weight:700">의견 보내기</span></span>') +
+    return top('<span class="navback"><a class="icon-btn" href="#/settings" aria-label="뒤로">' + ICON.back + '</a><span class="ntitle">의견 보내기</span></span>') +
       '<main class="page">' + body + fbMineCard() + '</main>' + menu('settings');
   }
 
@@ -1889,7 +1897,7 @@
         : '<p class="small" style="margin:6px 0 0">예전 방식으로 받은 의견이라 답글을 볼 수 없어요</p>';
       return '<div class="fbrow"><div class="line"><span class="tag">' + esc(f.kind) + (f.mail ? ' · 메일 답글' : '') + '</span><span class="small">' + esc(dayLabel(f.created_at)) + ' ' + hm(f.created_at) + '</span></div><p>' + esc(f.body) + '</p>' + reps + form + '</div>';
     }).join('') || '<p class="small" style="margin:0">아직 받은 의견이 없어요</p>';
-    return '<section class="card"><h2 style="font-size:15px">받은 의견 <small class="small">전체 ' + (F.total || 0) + '개</small></h2>' +
+    return '<section class="card"><h2>받은 의견 <small class="small">전체 ' + (F.total || 0) + '개</small></h2>' +
       '<p class="small" style="margin:0 0 6px">답글은 보낸 사람 휴대폰에만 보여요. 종목이나 매매에 대한 개별 조언은 답하지 마세요 (1:1 투자 상담은 유사투자자문업으로도 할 수 없어요).</p>' + rec + '</section>';
   }
   function loadDev(force) {
@@ -1907,7 +1915,7 @@
     var avgSec = runs.length ? Math.round(runs.slice(0, 12).reduce(function (a, r) { return a + (+r.sec || 0); }, 0) / Math.min(12, runs.length)) : null;
     var disp = Object.keys(P).map(function (k) { return k + ' × ' + P[k]; }).join(', ') || '-';
     var engAge = last ? (Date.now() - new Date(last.at).getTime()) / 60000 : null;
-    var flow = '<section class="card"><h2 style="font-size:15px">매매 프로그램이 돌아가는 흐름</h2><ol class="flow">' +
+    var flow = '<section class="card"><h2>매매 프로그램이 돌아가는 흐름</h2><ol class="flow">' +
       '<li><b>① 5분 시계 (Supabase)</b><span>최근 3시간 ' + (C.ok || 0) + '번 성공 · ' + (C.fail || 0) + '번 실패</span>' + ok(C.ok && !C.fail) + '</li>' +
       '<li><b>② 실행 요청 (GitHub)</b><span>응답 ' + esc(disp) + ' · 204면 정상 접수</span>' + ok(P['204'] && Object.keys(P).length === 1) + '</li>' +
       '<li><b>③ 엔진 실행</b><span>' + (last ? '마지막 ' + since(last.at) + ' · 평균 ' + avgSec + '초 걸림' : '아직 기록이 없어요') + '</span>' + ok(engAge != null && engAge < 20) + '</li>' +
@@ -1918,7 +1926,7 @@
         (W.status !== 'ok' && W.since ? ' · ' + since(W.since) + '부터' : '') : '아직 기록이 없어요 (감시 파일을 올리면 30분 안에 생겨요)') + '<br><small>멈추거나 느려지면 카톡으로 알려 드리고, 다시 돌면 한 번 더 알려 드려요.</small></span>' +
         ok(W && W.status === 'ok' && (Date.now() - new Date(W.checked || W.updated_at).getTime()) < 75 * 60000) + '</li>' +
       '</ol><p class="small" style="margin:6px 0 0">시세는 야후 파이낸스, 백테스트는 ' + esc(X.research_run || '-') + ' 실행분을 써요.</p></section>';
-    var hist = '<section class="card"><h2 style="font-size:15px">최근 실행 기록 <small class="small">5분마다 · 최근 12번</small></h2>' + (runs.length ? runs.slice(0, 12).map(function (r) {
+    var hist = '<section class="card"><h2>최근 실행 기록 <small class="small">5분마다 · 최근 12번</small></h2>' + (runs.length ? runs.slice(0, 12).map(function (r) {
       var mk = (r.m || []).map(function (m) { return MK[m] || m; }).join('·') || '장 닫힘';
       return '<div class="drow"><span class="rk" style="width:44px">' + hm(r.at) + '</span><span class="dn"><b>' + mk + ' · 종목 ' + r.c + (r.f ? ' · 실패 ' + r.f : '') + '</b><small>' +
         '매수 ' + r.b + ' · 매도 ' + r.s + ' · 푸시 ' + r.p + (r.force ? ' · 수동 실행' : '') + (r.e ? ' · 앱 오류: ' + esc(r.e) : '') + (r.note ? '<br>' + esc(r.note) : '') + '</small></span><b>' + r.sec + '초</b></div>';
@@ -1938,7 +1946,7 @@
         Object.keys(g).map(function (k) { return '<i class="' + (g[k] ? 'on' : '') + '">' + (GN[k] || k) + '</i>'; }).join('') + '</div></div>';
     }).join('');
     var kr = c.kakao_rules ? Object.keys(c.kakao_rules).map(function (mk) { return (MK[mk] || mk) + ' ' + ruleText(c.kakao_rules[mk], mk); }).join(' / ') : '예전 방식';
-    return flow + hist + '<section class="card"><h2 style="font-size:15px">매매 프로그램 설정 <small class="small">' + since(E.at) + ' 기준</small></h2>' +
+    return flow + hist + '<section class="card"><h2>매매 프로그램 설정 <small class="small">' + since(E.at) + ' 기준</small></h2>' +
       '<h3 class="sub-h">감시 종목</h3>' + watch +
       '<h3 class="sub-h">돈 · 손절</h3>' + row('종목당 금액', won(c.budget_krw) + ' · $' + c.budget_usd) + row('한 번 손절 최대', won(c.max_loss_krw) + ' · $' + c.max_loss_usd) +
         row('최소 손익비', c.min_rr + '배') + row('손절 여유', 'ATR ' + c.stop_atr + '배') + row('나머지 매도', '고점에서 ATR ' + c.trail_atr + '배 빠지면') + row('수수료·세금', (c.fee * 100).toFixed(1) + '%') +
@@ -1964,7 +1972,7 @@
       !d.set ? '아직 연결 전이라 카톡 매매 알림이 오지 않아요' : d.mine ? '이 계정과 연결됨 · 보유 ' + (d.n || 0) + '종목' : '다른 계정과 연결됨 · 보유 ' + (d.n || 0) + '종목';
     var btn = !x ? '<a class="btn ghost" href="#/settings">설정에서 먼저 로그인</a>' :
       d.mine ? '<button class="btn ghost" data-act="kownoff">연결 풀기</button>' : '<button class="btn" data-act="kownon">이 계정 보유로 카톡 받기</button>';
-    return '<section class="card"><h2 style="font-size:15px">카톡 알림 <small class="small">시안님 카톡</small></h2>' +
+    return '<section class="card"><h2>카톡 알림 <small class="small">시안님 카톡</small></h2>' +
       '<p class="small" style="margin:0 0 8px;line-height:1.6">카톡에는 <b>보유 탭에 수량을 넣은 종목</b>의 매수·매도 타점과 1년 신고가·신저가만 와요. 수량 없이 넣은 관심 종목은 빠져요. 아침 브리핑·주간 보고는 앱에서만 봐요.</p>' +
       '<div class="line"><span>' + esc(state) + '</span></div><div style="margin-top:8px">' + btn + '</div></section>';
   }
@@ -1980,7 +1988,7 @@
   function devAccounts() {               // 로그인한 계정 · 저장된 보유 종목 · 최근 로그인 기록 (개발자만)
     setTimeout(function () { loadDevAcc(false); }, 0);
     var D = S.dacc && S.dacc.data, A = (D && D.accounts) || [], L = (D && D.logins) || [], MK = { kr: '국장', us: '미장', crypto: '코인' }, DEV = { android: '안드로이드', ios: '아이폰', pc: '컴퓨터', etc: '기타' };
-    if (!D) return '<section class="card"><h2 style="font-size:15px">로그인 계정</h2>' + (S.dacc && S.dacc.err ? '<p class="small" style="margin:0">불러오지 못했어요</p>' : '<div class="sk-lines" aria-hidden="true"><i class="sk w70"></i><i class="sk w40"></i></div>') + '</section>';
+    if (!D) return '<section class="card"><h2>로그인 계정</h2>' + (S.dacc && S.dacc.err ? '<p class="small" style="margin:0">불러오지 못했어요</p>' : '<div class="sk-lines" aria-hidden="true"><i class="sk w70"></i><i class="sk w40"></i></div>') + '</section>';
     var who = function (a) { return esc(a.name || a.mail || ('계정 ' + a.id)); };
     var rows = A.map(function (a) {
       var hold = (a.hold || []).map(function (h) { return '<span class="ahold">' + esc(h.n || '') + ' <b>' + (+h.q).toLocaleString('ko-KR', { maximumFractionDigits: 6 }) + (h.m === 'crypto' ? '개' : '주') + '</b></span>'; }).join('');
@@ -1992,8 +2000,8 @@
     var logs = L.slice(0, 20).map(function (l) {
       return '<div class="line"><span>' + esc(l.name || '-') + ' <small class="small">' + esc(PV[l.provider] || l.provider || '') + ' · ' + (DEV[l.dev] || '') + '</small></span><span class="small">' + (l.kind === 'open' ? '앱 열기 ' : '로그인 ') + esc(dayLabel(l.at)) + ' ' + hm(l.at) + '</span></div>';
     }).join('') || '<p class="small" style="margin:0">아직 기록이 없어요. 이번 업데이트부터 쌓여요.</p>';
-    return '<section class="card"><h2 style="font-size:15px">로그인 계정 <small class="small">' + A.length + '개 · 보유는 수량 넣은 종목</small></h2>' + rows + '</section>' +
-      '<section class="card"><h2 style="font-size:15px">최근 로그인 기록 <small class="small">90일 보관</small></h2><div class="ilist">' + logs + '</div>' +
+    return '<section class="card"><h2>로그인 계정 <small class="small">' + A.length + '개 · 보유는 수량 넣은 종목</small></h2>' + rows + '</section>' +
+      '<section class="card"><h2>최근 로그인 기록 <small class="small">90일 보관</small></h2><div class="ilist">' + logs + '</div>' +
       '<p class="small" style="margin:6px 0 0">메일은 가려서 보여요. 이 화면은 등록한 개발자 기기에서만 열려요. 문의 대응과 운영에만 쓰고 밖으로 옮기지 마세요.</p></section>';
   }
   function pageDev() {
@@ -2002,7 +2010,7 @@
     var kv = function (o, f) { return Object.keys(o || {}).sort(function (a, b) { return o[b] - o[a]; }).map(function (x) { return '<div class="line"><span>' + esc(f ? f(x) : x) + '</span><b>' + o[x] + '</b></div>'; }).join('') || '<p class="small" style="margin:0">아직 없어요</p>'; };
     var body;
     if (!D) {
-      body = '<section class="card"><h2 style="font-size:15px">이 휴대폰 등록하기</h2>' +
+      body = '<section class="card"><h2>이 휴대폰 등록하기</h2>' +
         (S.dev && S.dev.loading ? '<p class="small">확인하는 중…</p>' : '') +
         '<p class="small" style="margin:0;line-height:1.6">아래 <b>등록 코드</b>를 복사해서 Claude에게 보내 주세요. 등록이 끝나면 이 화면에 통계가 나와요.<br>등록 코드는 열쇠가 아니라 열쇠의 지문이라 보내도 안전해요. 열쇠는 이 휴대폰에만 있어요. 앱 데이터를 지우면 다시 등록해야 해요.</p>' +
         '<p class="devfp">' + esc(S.devfp || '만드는 중…') + '</p><div class="two"><button class="btn ghost" data-act="devcopy">등록 코드 복사</button><button class="btn" data-act="devreload">다시 확인</button></div></section>';
@@ -2018,20 +2026,20 @@
           '<div><span>엔진</span><b>' + (D.beat ? since(D.beat) : '-') + '</b><em>마지막 실행</em></div>' +
           '<div><span>로그인 계정</span><b>' + ((D.data && D.data.accounts) || 0) + '</b><em>7일 저장 ' + ((D.data && D.data.accounts7) || 0) + '</em></div></div></section>' +
         kakaoOwnerCard() + devAccounts() + devEngine(D) + devFeedback() + recordSection() +
-        '<section class="card"><h2 style="font-size:15px">많이 넣은 종목 <small class="small">최근 30일 · 숫자는 요청 횟수</small></h2>' + topRows + '</section>' +
-        '<section class="card"><h2 style="font-size:15px">새로 들어온 종목</h2><div class="ilist">' + (recent || '<p class="small" style="margin:0">아직 없어요</p>') + '</div></section>' +
-        '<section class="card"><h2 style="font-size:15px">시장별 종목 수</h2>' + kv(H.by_market, function (x) { return MK[x] || x; }) + '</section>' +
-        '<section class="card"><h2 style="font-size:15px">구독자 설정</h2><h3 class="sub-h">받는 시장</h3>' + kv(U.markets, function (x) { return MK[x] || x; }) +
+        '<section class="card"><h2>많이 넣은 종목 <small class="small">최근 30일 · 숫자는 요청 횟수</small></h2>' + topRows + '</section>' +
+        '<section class="card"><h2>새로 들어온 종목</h2><div class="ilist">' + (recent || '<p class="small" style="margin:0">아직 없어요</p>') + '</div></section>' +
+        '<section class="card"><h2>시장별 종목 수</h2>' + kv(H.by_market, function (x) { return MK[x] || x; }) + '</section>' +
+        '<section class="card"><h2>구독자 설정</h2><h3 class="sub-h">받는 시장</h3>' + kv(U.markets, function (x) { return MK[x] || x; }) +
           '<h3 class="sub-h">알림 조건</h3>' + kv(U.preset) +
           '<h3 class="sub-h">켜 둔 기능</h3><div class="line"><span>매도 알림</span><b>' + (U.sell || 0) + '</b></div><div class="line"><span>모든 종목 매도</span><b>' + (U.sellAll || 0) + '</b></div>' +
           '<div class="line"><span>아침 브리핑</span><b>' + (U.brief || 0) + '</b></div><div class="line"><span>점심 · 마감 요약</span><b>' + (U.recap || 0) + '</b></div><div class="line"><span>방해 금지</span><b>' + (U.quiet || 0) + '</b></div>' +
           '<h3 class="sub-h">초대 코드별</h3>' + kv(U.by_code, function (x) { return x.length > 4 ? x.slice(0, 4) + '-••••' : x; }) + '</section>' +
-        '<section class="card"><h2 style="font-size:15px">최근 7일 알림</h2>' + kv(A, function (x) { var p = x.split(':'); return (MK[p[0]] || p[0]) + ' ' + (p[1] === 'buy' ? '매수' : '매도'); }) + '</section>' +
-        '<section class="card"><h2 style="font-size:15px">데이터 상태</h2><div class="line"><span>종목 검색 목록</span><b>' + (X.symbols || 0) + '</b></div><div class="line"><span>뉴스 받은 종목</span><b>' + (X.news || 0) + '</b></div>' +
+        '<section class="card"><h2>최근 7일 알림</h2>' + kv(A, function (x) { var p = x.split(':'); return (MK[p[0]] || p[0]) + ' ' + (p[1] === 'buy' ? '매수' : '매도'); }) + '</section>' +
+        '<section class="card"><h2>데이터 상태</h2><div class="line"><span>종목 검색 목록</span><b>' + (X.symbols || 0) + '</b></div><div class="line"><span>뉴스 받은 종목</span><b>' + (X.news || 0) + '</b></div>' +
           '<div class="line"><span>재무 받은 종목</span><b>' + (X.fund || 0) + '</b></div><div class="line"><span>선물 시세</span><b>' + (X.futures_at ? since(X.futures_at) : '-') + '</b></div><div class="line"><span>확률 표</span><b>' + (X.prob_at ? since(X.prob_at) : '-') + '</b></div></section>' +
         '<p class="foot-note">누가 어떤 종목을 넣었는지는 서버에 저장하지 않아서 볼 수 없어요. 개인정보처리방침에서 약속한 대로 종목 코드와 횟수만 모아요. 요청 횟수는 휴대폰마다 6시간에 한 번 정도 늘어서, 사람 수와 정확히 같지는 않아요.</p>';
     }
-    return top('<span style="display:flex;align-items:center;gap:2px"><a class="icon-btn" href="#/settings" aria-label="뒤로">' + ICON.back + '</a><span style="font-size:16px;font-weight:700">개발자 통계</span></span>', D ? '<button class="btn small-btn" data-act="devreload">새로고침</button>' : '') +
+    return top('<span class="navback"><a class="icon-btn" href="#/settings" aria-label="뒤로">' + ICON.back + '</a><span class="ntitle">개발자 통계</span></span>', D ? '<button class="btn small-btn" data-act="devreload">새로고침</button>' : '') +
       '<main class="page">' + body + '</main>' + menu('settings');
   }
 
@@ -2079,7 +2087,7 @@
     else {
       var chip = function (o, cls) { return '<button class="wchip ' + cls + '"' + (o.x.t ? ' data-act="mvpick" data-v="' + esc(o.x.t) + '" data-m="us" data-n="' + esc(wName(o.x)) + '" data-c="' + esc(o.x.t) + '"' : '') + '><b>' + esc(wName(o.x)) + '</b><span>' + o.n + '곳</span></button>'; };
       var buys = wallConsensus(['new', 'add']), sells = wallConsensus(['exit', 'cut']);
-      var cons = (buys.length || sells.length) ? '<section class="card"><h2 style="font-size:15px">여러 기관이 같이 움직인 종목 <small class="small">최근 공시 기준</small></h2>' +
+      var cons = (buys.length || sells.length) ? '<section class="card"><h2>여러 기관이 같이 움직인 종목 <small class="small">최근 공시 기준</small></h2>' +
         (buys.length ? '<h3 class="sub-h">산 종목 (새로 사거나 늘림)</h3><div class="wchips">' + buys.map(function (o) { return chip(o, 'buy'); }).join('') + '</div>' : '') +
         (sells.length ? '<h3 class="sub-h">판 종목 (줄이거나 다 팖)</h3><div class="wchips">' + sells.map(function (o) { return chip(o, 'sell'); }).join('') + '</div>' : '') +
         '<p class="small" style="margin:6px 0 0">누르면 관심 종목에 넣을 수 있어요.</p></section>' : '';
@@ -2091,17 +2099,17 @@
           '<div class="wcnt"><span class="red">새로 산 ' + (f.n_new || 0) + '</span><span class="red">늘린 ' + (f.n_add || 0) + '</span><span class="blue">줄인 ' + (f.n_cut || 0) + '</span><span class="blue">다 판 ' + (f.n_exit || 0) + '</span></div></a>';
       }).join('');
     }
-    return top('<span style="font-size:18px;font-weight:700">월가 픽</span>', '<span class="small">SEC 13F 공시 ' + tipBtn('f13') + '</span>') + demoBar() +
+    return marketTop('wall', '<span class="small">SEC 13F 공시 ' + tipBtn('f13') + '</span>') + demoBar() +
       '<main class="page"><p class="info" style="margin:0">미국 큰 기관들이 분기마다 SEC에 내는 보유 공시예요. 새 공시가 올라오면 30분 안에 반영해요.</p>' + body +
-      '<p class="foot-note">' + WALL_NOTE + ' 자료: 미국 SEC EDGAR · 종목 코드: OpenFIGI</p></main>' + menu('wall');
+      '<p class="foot-note">' + WALL_NOTE + ' 자료: 미국 SEC EDGAR · 종목 코드: OpenFIGI</p></main>' + menu('market');
   }
   function pageWallFund(cik) {
     if (!wallFunds().length) setTimeout(function () { loadWall(false); }, 0);
     var f = wallFunds().filter(function (x) { return String(x.cik) === String(cik); })[0];
-    var head = top('<span style="display:flex;align-items:center;gap:2px"><a class="icon-btn" href="#/wall" aria-label="뒤로">' + ICON.back + '</a><span style="font-size:16px;font-weight:700">' + esc(f ? (f.ko || f.name) : '월가 픽') + '</span></span>');
-    if (!f) return head + '<main class="page">' + skel(2) + '</main>' + menu('wall');
+    var head = top('<span class="navback"><a class="icon-btn" href="#/wall" aria-label="뒤로">' + ICON.back + '</a><span class="ntitle">' + esc(f ? (f.ko || f.name) : '월가 픽') + '</span></span>');
+    if (!f) return head + '<main class="page">' + skel(2) + '</main>' + menu('market');
     var sec = function (title, list, kind, n) {
-      return list && list.length ? '<section class="card"><h2 style="font-size:15px">' + title + ' <small class="small">' + (n || list.length) + '종목' + (n > list.length ? ' 중 금액 큰 ' + list.length + '개' : '') + '</small></h2>' + list.map(function (x) { return wRow(x, kind); }).join('') + '</section>' : '';
+      return list && list.length ? '<section class="card"><h2>' + title + ' <small class="small">' + (n || list.length) + '종목' + (n > list.length ? ' 중 금액 큰 ' + list.length + '개' : '') + '</small></h2>' + list.map(function (x) { return wRow(x, kind); }).join('') + '</section>' : '';
     };
     return head + '<main class="page"><section class="card"><div class="line"><span>공시한 분기</span><b>' + qLabel(f.period) + ' (' + f.period + ' 기준)</b></div>' +
       '<div class="line"><span>공시한 날</span><b>' + f.filed + '</b></div><div class="line"><span>신고한 주식 전체</span><b>' + usdKo(f.total) + ' · ' + (f.count || 0) + '종목</b></div>' +
@@ -2110,15 +2118,15 @@
       sec('새로 산 종목', f['new'], 'new', f.n_new) + sec('늘린 종목', f.add, 'add', f.n_add) + sec('줄인 종목', f.cut, 'cut', f.n_cut) + sec('다 판 종목', f.exit, 'exit', f.n_exit) +
       sec('많이 가진 종목', f.top, 'top') +
       '<p class="small" style="margin:0 4px">종목 코드가 있는 줄을 누르면 관심 종목에 넣을 수 있어요.</p>' +
-      '<p class="foot-note">' + WALL_NOTE + '</p></main>' + menu('wall');
+      '<p class="foot-note">' + WALL_NOTE + '</p></main>' + menu('market');
   }
   // ---------- 화면 조각 ----------
-  var NAV = ['home', 'hold', 'wall', 'ind', 'settings'];
+  var NAV = ['home', 'hold', 'market', 'ind', 'settings'];
   function menu(on) {
     var ni = NAV.indexOf(on), prev = menu.prev == null || menu.prev < 0 ? ni : menu.prev; menu.prev = ni;
     var pill = ni >= 0 ? '<span class="npill" data-to="' + ni + '" style="--i:' + prev + '" aria-hidden="true"></span>' : '';
     function a(id, href, icon, label) { return '<a href="' + href + '" class="' + (on === id ? 'on' : '') + '"' + (on === id ? ' aria-current="page"' : '') + '>' + icon + label + '</a>'; }
-    return '<nav class="menu" aria-label="메뉴"><div class="futwrap">' + futInner() + '</div><div class="tabs">' + pill + a('home', '#/', ICON.list, '타점') + a('hold', '#/hold', ICON.wallet, '보유') + a('wall', '#/wall', ICON.bank, '월가 픽' + (wallNew() ? '<i class="dot" aria-label="새 공시"></i>' : '')) + a('ind', '#/ind', ICON.sliders, '지표 설정') + a('settings', '#/settings', ICON.gear, '설정' + (unread() || fbUnread() ? '<i class="dot" aria-label="새 소식"></i>' : '')) + '</div></nav>';
+    return '<nav class="menu" aria-label="메뉴"><div class="futwrap">' + futInner() + '</div><div class="tabs">' + pill + a('home', '#/', ICON.list, '타점') + a('hold', '#/hold', ICON.wallet, '보유') + a('market', '#/market', ICON.market, '시장' + (wallNew() ? '<i class="dot" aria-label="새 공시"></i>' : '')) + a('ind', '#/ind', ICON.sliders, '지표 설정') + a('settings', '#/settings', ICON.gear, '설정' + (unread() || fbUnread() ? '<i class="dot" aria-label="새 소식"></i>' : '')) + '</div></nav>';
   }
   function top(title, right, extra) {
     return '<header class="top"><div class="bar">' + title + (right || '') + '</div>' + (extra || '') + '</header>';
@@ -2247,7 +2255,7 @@
       : emptyState(ICON.bell, '최근 3일 동안 ' + (S.tab === 'all' ? '' : MARKET[S.tab] + ' ') + '내 조건에 맞는 타점이 없어요', '조건에 맞는 자리가 생기면 알림으로 알려 드려요. 아래로 당기면 새로 불러와요.');
     if (f && !S.error && hidden > 0) body += '<button class="btn ghost" data-act="showall">' + (S.showAll ? '내 조건에 맞는 것만 보기' : '조건에 안 맞아 숨긴 타점 ' + hidden + '건 보기') + '</button>';
     if (f && !S.error) body += '<a class="link-row" href="#/stats">매수 신호 실제 성적 보기 · 진짜 맞았나 →</a><a class="link-row" href="#/ind">받을 알림 조건 바꾸기 · 지표 설정 →</a><a class="link-row" href="#/guide">처음이라면 · 타점노트 사용법 보기 →</a>';
-    return top('<span class="brand">타점노트<span class="tag">무료 베타</span></span>',
+    return top('<h1 class="ltitle brand">타점노트<span class="tag">무료 베타</span></h1>',
       '<span style="display:flex"><button class="icon-btn" data-act="refresh" aria-label="새로고침">' + ICON.refresh + '</button><a class="icon-btn" href="#/settings" aria-label="알림 설정">' + ICON.bell + '</a></span>',
       '<p class="notice">' + topNotice() + '</p>' + demoBar() + (S.offline ? '<p class="warn" style="margin:0 0 10px">인터넷에 연결되지 않았어요. 마지막으로 받은 내용을 보여 드려요.</p>' : '') + '<div class="tabs" role="group" aria-label="시장">' + tabs + '</div>' + hoursLine(pf)) +
       '<main class="page">' + annBar() + headCard(f) + mctxCard(f && f.mctx, S.tab) + '<div class="row-head"><h1>최근 타점 <span>' + (function () { var n = groupAlerts(items).length; return n === items.length ? items.length + '건' : n + '종목 · ' + items.length + '건'; })() + '</span></h1><span class="small">' + esc(status) + '</span></div>' + noBuyNote(f, pf, mine) + body +
@@ -2441,16 +2449,16 @@
   }
   function pageDetail(id) {
     var a = ((S.feed && S.feed.alerts) || []).filter(function (x) { return String(x.id) === String(id); })[0];
-    var head = top('<span style="display:flex;align-items:center;gap:2px"><a class="icon-btn" href="#/" aria-label="뒤로">' + ICON.back + '</a><span style="font-size:16px;font-weight:700">' + (a ? (a.side === 'buy' ? '매수 타점' : '매도 타점') : '타점') + '</span></span>');
+    var head = top('<span class="navback"><a class="icon-btn" href="#/" aria-label="뒤로">' + ICON.back + '</a><span class="ntitle">' + (a ? (a.side === 'buy' ? '매수 타점' : '매도 타점') : '타점') + '</span></span>');
     if (!a) return head + '<main class="page"><p class="empty">' + (S.feed ? '이 타점은 3일이 지나 목록에서 빠졌어요.' : '불러오는 중…') + '</p><a class="btn ghost" href="#/">목록으로</a></main>' + menu('home');
     var m = a.market, buy = a.side === 'buy', out = [], cx = cancelOf(a);
     if (cx) out.push('<p class="warn cbanner"><b>매수 신호가 취소됐어요</b> · ' + esc(tLabel(cx.at)) + ' 돌파했던 가격 아래로 다시 내려왔어요 (가짜 돌파 가능성). 아직 안 샀다면 사지 마세요. 이미 샀다면 손절가를 꼭 지키세요.</p>');
-    out.push('<section class="card"><div class="name" style="font-size:12px;font-weight:400;color:var(--mut)"><span class="side ' + (buy ? 'buy">매수' : 'sell">매도') + '</span>' + esc(where(a)) + '</div>' +
+    out.push('<section class="card"><div class="name" style="font-size:13px;font-weight:400;color:var(--mut)"><span class="side ' + (buy ? 'buy">매수' : 'sell">매도') + '</span>' + esc(where(a)) + '</div>' +
       (extTag(a) ? '<p class="info" style="margin:0 0 8px">' + extTag(a) + ' 알림이에요 ' + tipBtn('ext') + '</p>' : '') + '<h1 style="margin:0;font-size:22px">' + esc(a.name) + '</h1><div class="big-price"><strong>' + money(m, a.price) + '</strong><span class="small">알림 때 가격</span></div>' + chartBox(a, ((S.feed && S.feed.alerts) || []).filter(function (x) { return akey(x) === akey(a); })) +
       (m === 'kr' ? nightLine(krCode(a.yt)) : '') + (m === 'kr' ? '<p class="info" style="margin-top:12px">분 차트는 네이버 금융 시세로 실시간에 가깝게 보여 줘요. 주문 전에는 증권사 앱에서 현재가를 꼭 확인해 주세요.</p>' : '') + '</section>');
     var same = ((S.feed && S.feed.alerts) || []).filter(function (x) { return akey(x) === akey(a); })
       .sort(function (x, y) { return String(y.created_at).localeCompare(String(x.created_at)); });
-    if (same.length > 1) out.push('<section class="card"><h2 style="font-size:15px">이 종목 알림 기록 <small class="small">최근 3일 · ' + same.length + '번 · 누르면 그때 내용</small></h2><div class="tline">' + same.map(function (x) {
+    if (same.length > 1) out.push('<section class="card"><h2>이 종목 알림 기록 <small class="small">최근 3일 · ' + same.length + '번 · 누르면 그때 내용</small></h2><div class="tline">' + same.map(function (x) {
       var xb = x.side === 'buy';
       return '<a class="tl' + (String(x.id) === String(a.id) ? ' on' : '') + '" href="#/alert/' + esc(x.id) + '"' + (String(x.id) === String(a.id) ? ' aria-current="true"' : '') + '><i class="dotl ' + (xb ? 'b' : 's') + '"></i><span class="tt">' + esc(tLabel(x.created_at)) + '</span>' +
         '<span class="tr"><b class="' + (xb ? 'red' : 'blue') + '">' + (xb ? '매수' : '매도') + '</b> ' + esc(x.reason ? plainReason(x.reason).replace(/^\d{1,2}:\d{2}\s*/, '') : '') + '</span><b class="tp">' + money(m, x.price) + '</b></a>';
@@ -2480,8 +2488,8 @@
       loadNews(a.yt);
       var an_ = (S.anews || {})[a.yt], nl = an_ && an_.items ? newsList(an_.items, 6) : '';
       var ai = issueFresh(an_ && an_.issues);
-      if (ai) out.push('<section class="card"><h2 style="font-size:15px">오늘의 이슈 <small class="small">지난 24시간 · 호재·악재는 참고 표시</small></h2>' + issueList(ai, 4) + '</section>');
-      if (nl) out.push('<section class="card"><h2 style="font-size:15px">관련 뉴스</h2><p class="small" style="margin:0 0 4px">' + newsSrc(an_.items) + '에서 찾은 최근 기사 제목이에요. 누르면 기사로 가요.</p>' + nl + '</section>');
+      if (ai) out.push('<section class="card"><h2>오늘의 이슈 <small class="small">지난 24시간 · 호재·악재는 참고 표시</small></h2>' + issueList(ai, 4) + '</section>');
+      if (nl) out.push('<section class="card"><h2>관련 뉴스</h2><p class="small" style="margin:0 0 4px">' + newsSrc(an_.items) + '에서 찾은 최근 기사 제목이에요. 누르면 기사로 가요.</p>' + nl + '</section>');
     }
     out.push(holdBox(a));
     var Ba = BROKERS[m === 'crypto' ? broker().coin : broker().stock];
@@ -2499,7 +2507,7 @@
     var hv = mk.halves, half = hv ? manwon(hv[0]) + ' / ' + manwon(hv[1]) + ' · ' + (hv[0] > 0 && hv[1] > 0 ? '둘 다 수익' : hv[0] <= 0 && hv[1] <= 0 ? '둘 다 손실' : '한쪽만 수익') : '거래 없음';
     var g = mk.grades || {};
     var hasG = ['높음', '보통', '낮음'].some(function (k) { return g[k]; });
-    var grades = !hasG ? '' : '<h2 style="font-size:14px;color:var(--mut);margin-top:4px">등급별 (알림 전부 따라 샀다면)</h2>' + ['높음', '보통', '낮음'].map(function (k) {
+    var grades = !hasG ? '' : '<h2 style="font-size:15px;color:var(--mut);margin-top:4px">등급별 (알림 전부 따라 샀다면)</h2>' + ['높음', '보통', '낮음'].map(function (k) {
       var x = g[k];
       return '<div class="grow"><span class="chip g-' + k + '">점검 ' + k + '</span><span>' + (x ? x.n + '번 · 승률 ' + Math.round(x.win / x.n * 100) + '%' : '거래 없음') + '</span><strong class="' + tone(x && x.total) + '">' + (x ? manwon(x.total) : '-') + '</strong></div>';
     }).join('');
@@ -2595,7 +2603,7 @@
           : marketStat(S.cm, R.data[S.cm])) +
         '<p class="small" style="margin:0">바꿀 때마다 맨 위 <b>내 설정 예상 성적</b>도 같이 바뀌어요.</p>';
     }
-    return '<section class="card"><h2 style="font-size:15px">받을 매수 알림</h2><div class="grades four presets" role="radiogroup" aria-label="미리 정한 설정">' + chips + '</div>' + body +
+    return '<section class="card"><h2>받을 매수 알림</h2><div class="grades four presets" role="radiogroup" aria-label="미리 정한 설정">' + chips + '</div>' + body +
       '</section>';
   }
   // ---------- 지금 적용 중인 지표 한눈에 ----------
@@ -2628,7 +2636,7 @@
       '</div></details>';
   }
   function protectSection(p) {
-    return '<section class="card"><h2 style="font-size:15px">추가 보호 장치 <small class="small">기본으로 모두 켜져 있어요</small></h2><div class="list inner">' +
+    return '<section class="card"><h2>추가 보호 장치 <small class="small">기본으로 모두 켜져 있어요</small></h2><div class="list inner">' +
       PROTECT.map(function (x) { return sw('pr-' + x[0], protectOn(p, x[0]), x[1], x[2]); }).join('') +
       '</div><p class="small" style="margin:0">켜 두면 걸린 매수 알림은 목록과 푸시에서 빠져요. 숨긴 알림은 홈의 <b>숨긴 타점 보기</b>에서 볼 수 있어요. 과거 백테스트에는 아직 반영되지 않은 장치예요.</p></section>';
   }
@@ -2645,7 +2653,7 @@
   }
   function pageStats() {
     var G = S.feed && S.feed.sig, all = !!S.sigAll;
-    var head = top('<span style="display:flex;align-items:center;gap:2px"><a class="icon-btn" href="#/" aria-label="뒤로">' + ICON.back + '</a><span style="font-size:16px;font-weight:700">매수 신호 실제 성적</span></span>');
+    var head = top('<span class="navback"><a class="icon-btn" href="#/" aria-label="뒤로">' + ICON.back + '</a><span class="ntitle">매수 신호 실제 성적</span></span>');
     if (!G) return head + '<main class="page"><p class="empty">' + (S.feed ? '아직 계산 전이에요. 매일 아침 7시 반쯤 새로 계산해요.' : '불러오는 중…') + '</p></main>' + menu('home');
     var src = all || !G.rec ? { all: G.all, mk: G.mk } : G.rec;
     var tks = Object.keys(G.tk || {}).map(function (k) { return [k, G.tk[k]]; }).filter(function (x) { return x[1].done; })
@@ -2670,7 +2678,7 @@
   }
   function pageInd() {
     var p = prefs();
-    return top('<h1 style="margin:0;font-size:20px">지표 설정</h1>', '', demoBar() +
+    return top('<h1 class="ltitle">지표 설정</h1>', '', demoBar() +
         '<p class="notice">받을 매수 알림을 정해요. 홈 목록과 푸시 알림 모두 이 조건으로 걸러져요.</p>') +
       '<main class="page">' + glanceCard(p) + statSection(p) + condSection(p) + protectSection(p) +
       '<a class="link-row" href="#/stats">매수 신호 실제 성적 (실제로 맞았는지) →</a>' +
@@ -2681,7 +2689,7 @@
     var help = S.pushHelp ? '<p class="warn">아이폰은 Safari에서 아래쪽 <b>공유 버튼</b> → <b>홈 화면에 추가</b>를 누른 뒤, 홈 화면의 타점노트 아이콘으로 열어야 알림을 켤 수 있어요.</p>' : '';
     var denied = pushOK && Notification.permission === 'denied' ? '<p class="warn">이 휴대폰에서 알림이 차단돼 있어요. 휴대폰 설정 → 알림에서 타점노트(또는 브라우저)를 허용해 주세요.</p>' : '';
     var c = code();
-    return top('<h1 style="margin:0;font-size:20px" data-act="devtap">알림 설정</h1>', '', demoBar()) + '<main class="page">' + help + denied +
+    return top('<h1 class="ltitle" data-act="devtap">알림 설정</h1>', '', demoBar()) + '<main class="page">' + help + denied +
       '<section class="list">' + sw('push', on, '푸시 알림 받기', S.busy ? '켜는 중…' : (on ? '켜져 있어요' : '타점이 생기면 바로 알려 드려요'), S.busy) +
       sw('mk-kr', mk.indexOf('kr') >= 0, '국장', '평일 09:15 ~ 15:20') + sw('mk-us', mk.indexOf('us') >= 0, '미장', '프리마켓 18:00 ~ 애프터마켓 다음 날 10:00 (한국 시간, 서머타임 1시간 빠름)') +
       sw('mk-crypto', mk.indexOf('crypto') >= 0, '코인', '24시간') + sw('quiet', p.quiet, '방해 금지', '밤 12시 ~ 아침 7시는 조용히') + '</section>' +
@@ -2695,7 +2703,7 @@
       })() +
       shareAppCard() +
       accountCard() +
-      '<section class="card"><h2 style="font-size:15px">화면 테마</h2><div class="seg seg3" style="margin:10px 0 0">' + [['auto', '자동'], ['light', '밝게'], ['dark', '어둡게']].map(function (q) {
+      '<section class="card"><h2>화면 테마</h2><div class="seg seg3" style="margin:10px 0 0">' + [['auto', '자동'], ['light', '밝게'], ['dark', '어둡게']].map(function (q) {
         var on = store.get(K.theme, 'auto') === q[0];
         return '<button class="' + (on ? 'on' : '') + '" data-act="theme" data-v="' + q[0] + '" aria-pressed="' + on + '">' + q[1] + '</button>';
       }).join('') + '</div><p class="small" style="margin:8px 0 0">자동은 휴대폰의 밝기 설정(다크 모드)을 따라가요.</p></section>' +
@@ -2708,10 +2716,10 @@
       '<a class="list item-link" href="#/notice"><span><b>공지사항' + (unread() ? ' <span class="tag new">새 글 ' + unread() + '</span>' : '') + '</b><small>' + (S.ann && S.ann[0] ? esc(S.ann[0].date + ' · ' + S.ann[0].title) : '업데이트 소식') + '</small></span><span aria-hidden="true">›</span></a>' +
       '<a class="list item-link" href="#/feedback"><span><b>의견 보내기' + (fbUnread() ? ' <i class="newtag">새 답글 ' + fbUnread() + '</i>' : '') + '</b><small>불편한 점, 오류, 바라는 기능을 알려 주세요 · 답글도 여기서 봐요</small></span><span aria-hidden="true">›</span></a>' +
       '<a class="list item-link" href="#/guide"><span><b>타점노트 사용법</b><small>알림 읽는 법 · 사고파는 순서 · 장 시간</small></span><span aria-hidden="true">›</span></a>' +
-      '<section class="card"><div class="line"><h2 style="font-size:15px">구독</h2><span class="tag">준비 중</span></div><p class="small" style="margin:0;line-height:1.6;color:var(--sub)">지금은 무료 베타예요. 정식 구독은 관련 신고를 마친 뒤에 시작하고, 시작 전에 미리 알려 드려요.</p></section>' +
-      '<section class="card"><details><summary style="font-size:14px;font-weight:600;cursor:pointer;min-height:28px">투자 위험 고지</summary><ul style="margin:10px 0 0;padding-left:18px;font-size:13px;line-height:1.6;color:var(--sub)">' + NOTICES.map(function (n) { return '<li><b>' + n[0] + '</b> ' + n[1] + '</li>'; }).join('') + '</ul></details>' +
-      '<details><summary style="font-size:14px;font-weight:600;cursor:pointer;min-height:28px">개인정보 안내</summary><p style="margin:10px 0 0;font-size:13px;line-height:1.6;color:var(--sub)">로그인하지 않으면 이름·전화번호·이메일은 받지 않아요. 푸시 알림을 켜면 이 휴대폰의 알림 주소와 알림 설정만 저장하고, 알림을 끄면 지워요. 입장 코드는 이 휴대폰에만 저장돼요. <a href="privacy.html" style="color:var(--blue);text-decoration:underline">개인정보처리방침 전체 보기</a></p></details>' +
-      (LIVE && c && c !== OPEN_CODE ? '<div class="line"><span>초대 코드 ' + esc(c.slice(0, 4)) + '-••••</span><button class="btn ghost" style="width:auto;min-height:40px;padding:0 14px;font-size:13px" data-act="logout">코드 지우기</button></div>' : '') + '</section>' +
+      '<section class="card"><div class="line"><h2>구독</h2><span class="tag">준비 중</span></div><p class="small" style="margin:0;line-height:1.6;color:var(--sub)">지금은 무료 베타예요. 정식 구독은 관련 신고를 마친 뒤에 시작하고, 시작 전에 미리 알려 드려요.</p></section>' +
+      '<section class="card"><details><summary style="font-size:15px;font-weight:600;cursor:pointer;min-height:28px">투자 위험 고지</summary><ul style="margin:10px 0 0;padding-left:18px;font-size:14px;line-height:1.6;color:var(--sub)">' + NOTICES.map(function (n) { return '<li><b>' + n[0] + '</b> ' + n[1] + '</li>'; }).join('') + '</ul></details>' +
+      '<details><summary style="font-size:15px;font-weight:600;cursor:pointer;min-height:28px">개인정보 안내</summary><p style="margin:10px 0 0;font-size:14px;line-height:1.6;color:var(--sub)">로그인하지 않으면 이름·전화번호·이메일은 받지 않아요. 푸시 알림을 켜면 이 휴대폰의 알림 주소와 알림 설정만 저장하고, 알림을 끄면 지워요. 입장 코드는 이 휴대폰에만 저장돼요. <a href="privacy.html" style="color:var(--blue);text-decoration:underline">개인정보처리방침 전체 보기</a></p></details>' +
+      (LIVE && c && c !== OPEN_CODE ? '<div class="line"><span>초대 코드 ' + esc(c.slice(0, 4)) + '-••••</span><button class="btn ghost" style="width:auto;min-height:40px;padding:0 14px;font-size:14px" data-act="logout">코드 지우기</button></div>' : '') + '</section>' +
       '<p class="foot-note">투자 참고용 정보이며 투자자문이 아니에요. ' + whoAmI() + '. 개별 상담과 자금 운용은 하지 않아요.</p></main>' + menu('settings');
   }
 
@@ -2735,15 +2743,15 @@
       body = '<p class="small" style="margin:0 0 12px">휴대폰에서 이 링크를 열면 바로 설치할 수 있어요. 카카오톡 \'나와의 채팅\'으로 보내 두면 편해요.</p>' +
         '<div class="two"><button class="btn" data-act="lshare">링크 보내기</button><button class="btn ghost" data-act="lcopy">링크 복사</button></div>';
     }
-    return top('<span style="display:flex;align-items:center;gap:2px"><a class="icon-btn" href="#/" aria-label="뒤로">' + ICON.back + '</a><span style="font-size:16px;font-weight:700">휴대폰에 설치</span></span>') +
+    return top('<span class="navback"><a class="icon-btn" href="#/" aria-label="뒤로">' + ICON.back + '</a><span class="ntitle">휴대폰에 설치</span></span>') +
       '<main class="page install"><section class="card ihero"><div class="logo">' + ICON.logo + '</div><h1>타점노트를<br>휴대폰에 설치하세요</h1>' +
       '<p class="lead">앱 마켓 없이 바로 홈 화면에 설치돼요. 1분이면 끝나고, 무료 베타예요.</p></section>' +
       '<section class="card">' + body + '</section>' +
-      '<section class="card"><h2 style="font-size:15px">설치한 뒤에는</h2>' + steps(['홈 화면의 <b>타점노트</b> 아이콘으로 열어요', '안내를 읽고 동의하면 바로 시작돼요', '<b>설정</b>에서 푸시 알림을 켜면 타점이 생길 때 알려 드려요']) + '</section>' +
+      '<section class="card"><h2>설치한 뒤에는</h2>' + steps(['홈 화면의 <b>타점노트</b> 아이콘으로 열어요', '안내를 읽고 동의하면 바로 시작돼요', '<b>설정</b>에서 푸시 알림을 켜면 타점이 생길 때 알려 드려요']) + '</section>' +
       '<p class="foot-note">국장·미장·코인 매수·매도 타점을 알려 주는 참고용 정보예요 (투자자문 아님).</p></main>';
   }
   function shareAppCard() {
-    return '<section class="card shareapp"><h2 style="font-size:15px">타점노트 같이 쓰기</h2>' +
+    return '<section class="card shareapp"><h2>타점노트 같이 쓰기</h2>' +
       '<p class="small" style="margin:4px 0 10px">링크를 받은 사람은 열자마자 설치 안내가 나와요. 앱 마켓 없이 바로 홈 화면에 설치돼요.</p>' +
       '<div class="linkbox"><span>' + esc(shareUrl().replace(/^https?:\/\//, '').replace(/\?i=1$/, '')) + '</span><button type="button" class="namebtn" data-act="lcopy">복사</button></div>' +
       '<div class="two" style="margin-top:10px"><button class="btn" data-act="lshare">링크 보내기</button>' +
@@ -2752,11 +2760,12 @@
   function pageGuide() {
     var gi = 0, sec = function (t, body) { return '<details class="card guide acc"' + (gi++ === 0 ? ' open' : '') + '><summary><h2>' + t + '</h2><span class="chev" aria-hidden="true"></span></summary><div class="accb">' + body + '</div></details>'; };
     var li = function (xs) { return '<ul>' + xs.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>'; };
-    return top('<span style="display:flex;align-items:center;gap:2px"><a class="icon-btn" href="#/" aria-label="뒤로">' + ICON.back + '</a><span style="font-size:16px;font-weight:700">타점노트 사용법</span></span>') + '<main class="page">' +
+    return top('<span class="navback"><a class="icon-btn" href="#/" aria-label="뒤로">' + ICON.back + '</a><span class="ntitle">타점노트 사용법</span></span>') + '<main class="page">' +
       sec('타점노트는 이런 앱이에요', '<p>국장·미장·코인에서 정해진 규칙(지표 10가지 + 안전 점검)에 맞는 자리가 생기면 알려 줘요. 사람이 고르는 추천이 아니라 규칙대로 계산한 <b>참고 정보</b>예요.</p>') +
       sec('🔴 매수 알림 읽는 법', li(['<b>매수 기준가</b>: 이 가격 근처나 아래에서 사요. 지금 가격이 많이 위면 기다려요.', '<b>손절가</b>: 여기에 닿으면 팔아서 손실을 작게 끊어요. 가장 중요해요.', '<b>1차 매도</b>: 여기서 절반을 팔고, 남은 절반은 손절가를 산 가격으로 올려요.', '<b>나머지</b>: 오른 뒤 고점에서 정해진 만큼 빠지면 팔아요.', '<b>안전 점검</b>: 시장 흐름·추세·눌림·변동성·실적·과거 성적 6가지 중 몇 개를 통과했는지예요. 지표 설정의 <b>안정성 %</b>와는 다른 거예요.', '<b>추가 점검</b>: 시장 추세(상승장·횡보장·하락장), 경제 일정(CPI·PCE·FOMC·반도체 실적), 국장 외국인·기관 수급, 돌파 때 거래량, 레버리지 ETF 위험을 한 번 더 봐요. 걸리면 카드에 노란 표시가 붙어요. 돌파 매수 뒤 다시 내려오면 <b>매수 신호 취소</b> 알림이 와요.', '<b>신호 강도</b>: 지표 10가지 중 몇 %가 맞았는지예요. 60%면 10가지 중 6가지가 맞은 거예요.'])) +
       sec('🔵 매도 알림', '<p>이미 갖고 있는 종목이 약해질 때 와요. 기본으로는 <b>최근 7일 안에 매수 알림이 나간 종목</b>과 실전 기록·내 보유에 수량을 넣은 종목만 보여 줘요. 다른 종목도 갖고 있다면 설정에서 <b>모든 종목 매도 알림</b>을 켜세요. 과거 기록에서 3일 뒤 실제로 내린 건 절반 정도라 참고만 하세요.</p>') +
       sec('내 보유 탭', '<ul><li><b>+ 종목 추가</b>로 가진 종목을 넣어요. 국장·미장·코인 아무 종목이나 돼요. 수량과 평균 단가는 이 휴대폰에만 저장돼요 (설정에서 로그인하면 계정에도 저장).</li><li><b>확률 계산에 쓸 지표</b>를 고르면, 그 지표들이 지금과 같았던 지난 5년의 날들에서 1·5·20거래일 뒤 실제로 오른 비율을 보여 줘요.</li><li><b>표본 적음</b>이 붙으면 비슷한 날이 적어서 숫자가 흔들리기 쉬워요. 지표를 줄여 보세요.</li><li>상승 확률은 대부분 50% 근처예요. 평소 상승 비율과 비교해서 보세요. 미래를 보장하지 않아요.</li><li><b>…에서 보기</b>를 누르면 <b>설정 → 증권사 · 거래소 앱</b>에서 고른 앱이 열리고 종목 코드가 복사돼요. 주식 10곳, 코인은 국내 4곳·해외 5곳(바이낸스·바이비트·OKX·비트겟·코인베이스) 중에 고를 수 있어요.</li><li>미장 종목은 프리마켓·애프터마켓 때 시간외 가격을 카드 위에 따로 보여 줘요. 데이마켓(주간거래) 가격은 받을 수 있는 자료가 없어요.</li><li>종목을 지우면 아래에 <b>되돌리기</b>가 5초 동안 떠요. 보유·타점·월가 픽 화면은 맨 위에서 아래로 당기면 새로 불러와요.</li><li>카드 아래에 그 종목의 최근 뉴스 제목이 나와요. 1시간 안에 나온 기사에는 <b>속보</b>가 붙어요.</li><li><b>지금 상태</b>의 %는 지난 1년 중 오늘보다 약했던 날의 비율이에요. 80%면 1년 중 상위 20% 수준이에요.</li><li><b>종목 분석</b>을 누르면 <b>투자 원칙으로 보기</b>가 나와요. 상승 추세·신고가 돌파·실적 주도주·우량 기업·안전마진·성장 대비 적정가, 널리 알려진 6가지 원칙을 몇 % 충족하는지 보여 줘요. 특정 인물이나 단체와 관계없는 점검표예요.</li><li>가진 종목이 아니어도 수량 없이 넣으면 <b>관심</b> 묶음에 들어가요.</li><li>카드의 오각형은 상승 힘·안정감·가격 매력·성장성·재무 건강 5가지를 0~100으로 그린 거예요. 가운데 숫자는 평균(종합 점수)이고 참고용이에요.</li></ul>') +
+      sec('시장 탭', li(['<b>24시간 시세</b>: 국장·미장이 닫힌 밤과 주말에도 바이낸스에서 24시간 거래되는 주식 선물 가격으로 장 마감 뒤 움직임을 보여 줘요. 코인은 업비트 원화 시세예요. 국장·미장·코인을 골라 보고, 누르면 차트가 열려요.', '<b>월가 픽</b>: 미국 큰 기관이 SEC에 낸 보유 공시(13F)를 모아 많이 산 종목을 보여 줘요.'])) +
       sec('메뉴 위 선물 막대', '<ul><li><b>코스피200 선물</b>(밤에는 야간선물) 가격과 S&P500 · 나스닥100 · 다우 <b>지수 선물</b>의 등락을 보여 줘요. 코스피200 선물을 받지 못하면 미국에 상장된 한국 ETF(EWY)로 대신 보여 줘요. 밤(오후 6시 ~ 아침 6시)에는 <b>야간 선물</b>로 표시돼요.</li><li>누르면 가격, 오늘 흐름 그래프, 기준 시각이 펼쳐져요. 5분마다 새로 받고, 거래소 기준 약 10분 늦은 값이에요.</li></ul>') +
       sec('알림이 오면 이 순서로', '<ol><li>앱에서 매수 기준가·손절가를 확인해요.</li><li>증권사 앱에서 <b>현재가</b>를 꼭 다시 봐요. 국장 시세는 늦을 수 있어요.</li><li>지정가로 주문해요. 한 종목에 돈을 너무 많이 넣지 않아요.</li><li>손절가에 알림이나 주문을 걸어 둬요.</li><li>샀다면 타점 화면에서 <b>내 보유에 넣기</b>로 수량과 단가를 넣어요.</li></ol>') +
       sec('지표 설정 · 수익성 · 안정성', li(['<b>지표 설정</b> 탭에서 받을 매수 알림 조건을 골라요. 처음이면 <b>기본</b>으로 시작해 보세요.', '<b>수익성</b>: 알림대로 100만원씩 샀을 때 한 번 살 때 평균 수익률(수수료 포함)이에요.', '<b>안정성</b>: 알림이 있었던 달 중 수익 난 달의 비율이에요.', '모두 과거 데이터로 계산한 값이라 앞으로도 그렇다는 보장은 없어요.'])) +
@@ -2787,6 +2796,7 @@
     else if (r.p === 'dev') html = pageDev();
     else if (r.p === 'hold') html = r.id === 'add' ? pageHoldAdd() : pageHold();
     else if (r.p === 'wall') html = r.id ? pageWallFund(r.id) : pageWall();
+    else if (r.p === 'market') { var mv = S.mkt || store.get('tn_mkt', 'night'); location.replace('#/' + (mv === 'wall' ? 'wall' : 'night')); return; }
     else if (r.p === 'settings') html = pageSettings();
     else if (r.p === 'ind') html = pageInd();
     else if (r.p === 'stats') html = pageStats();
@@ -3139,6 +3149,7 @@
     },
     hmk: function (t) { S.hmk = t.dataset.v; store.set('tn_hold_mk', S.hmk); S.hopen = null; render(); },
     hjump: function (t) { var el = document.getElementById('hc-' + t.dataset.v); if (el) el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }); },
+    mkt: function (t) { location.replace('#/' + (t.dataset.v === 'wall' ? 'wall' : 'night')); },
     n24: function (t) { S.n24 = t.dataset.v; store.set('tn_n24', S.n24); location.replace('#/night/' + S.n24); },
     paopen: function (t) { S.paopen = t.dataset.v; S.pakind = 'up'; S.paval = ''; render(); },
     paclose: function () { S.paopen = null; S.paval = ''; render(); },
@@ -3578,7 +3589,7 @@
   function accountCard() {
     var x = session();
     if (!x) {
-      return '<section class="card"><h2 style="font-size:15px">내 기록 저장 <small class="small">선택</small></h2>' +
+      return '<section class="card"><h2>내 기록 저장 <small class="small">선택</small></h2>' +
         '<p class="small" style="margin:6px 0 10px">로그인하면 보유 종목과 설정이 계정에 저장돼서, 휴대폰을 바꾸거나 앱을 다시 깔아도 그대로예요. 로그인 없이도 모든 기능을 쓸 수 있어요.</p>' +
         '<div class="logins"><button class="lg-kakao" data-act="login" data-v="kakao"' + (S.authBusy ? ' disabled' : '') + '>카카오로 시작</button>' +
         '<button class="lg-naver" data-act="login" data-v="naver"' + (S.authBusy ? ' disabled' : '') + '>네이버로 시작</button>' +
@@ -3587,7 +3598,7 @@
     }
     var sy = store.get(K.sync, {}) || {}, pv = { kakao: '카카오', google: 'Google', 'custom:naver': '네이버' }[x.user.provider] || x.user.provider || '';
     var del = '계정과 저장된 기록 지우기';
-    return '<section class="card"><h2 style="font-size:15px">내 기록 저장</h2>' +
+    return '<section class="card"><h2>내 기록 저장</h2>' +
       '<div class="line"><span>' + esc(pv) + '로 로그인</span><b>' + esc(x.user.name || x.user.email || '이름 없음') +
         ' <button type="button" class="namebtn" data-act="setname">' + (x.user.name ? '바꾸기' : '이름 정하기') + '</button></b></div>' +
       '<div class="line"><span>내 평단을 이용자 평균에 넣기 <small class="small">5명 이상일 때 익명 평균으로만</small></span><button type="button" class="namebtn" data-act="peertog">' + (store.get(K.peerOff, false) ? '꺼짐 · 켜기' : '켜짐 · 끄기') + '</button></div>' +
