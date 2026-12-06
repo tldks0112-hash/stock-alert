@@ -246,7 +246,7 @@
   }
   var saveTimer = null;
   function savePrefs(p) {
-    store.set(K.prefs, p); render();
+    store.set(K.prefs, p); paperNote(p); render();
     if (!LIVE || !pushOn()) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
@@ -455,6 +455,119 @@
     var st = null, en = null;
     list.forEach(function (x) { if (x && x.span) { if (!st || x.span[0] < st) st = x.span[0]; if (!en || x.span[1] > en) en = x.span[1]; } });
     return st && en ? ym(st) + '~' + ym(en) : '';
+  }
+
+  // ---------- 모의 투자 (2026-12-06): 내 지표 설정에 맞는 매수 알림을 가상 1,000만원으로 자동으로 따라 사고팔아요 ----------
+  // 서버(paper_out.py)가 알림마다 '알림대로 샀다면' 산·판 시각과 가격을 1시간마다 계산해 두고,
+  // 휴대폰은 그 값과 '그때 내 지표 설정'으로 가상 계좌(현금·보유·손익)를 계산해요. 기록은 이 휴대폰에만 저장돼요.
+  var PAPER_CAP = 10000000, PAPER_UNIT = 1000000, PAPER_FEE = 0.002;
+  function paperGet() { var x = store.get('tn_paper', null); return x && x.start && x.hist && x.hist.length ? x : null; }
+  function paperSnap(p) { return { rules: p.rules ? clone(p.rules) : null, markets: (p.markets || []).slice(), protect: p.protect ? clone(p.protect) : {}, minGrade: p.minGrade || null }; }
+  function paperStart() {
+    var t = new Date().toISOString(), x = { v: 1, start: t, cap: PAPER_CAP, unit: PAPER_UNIT, hist: [Object.assign({ t: t }, paperSnap(prefs()))] };
+    store.set('tn_paper', x); S.paper = null; S.paperAsk = false;
+    return x;
+  }
+  function paperNote(p) {                  // 지표 설정을 바꾸면 그때부터 새 조건으로 (그 전 알림은 그때 조건 그대로)
+    var x = paperGet(); if (!x) return;
+    var snap = paperSnap(p), last = x.hist[x.hist.length - 1];
+    if (JSON.stringify(snap) === JSON.stringify({ rules: last.rules, markets: last.markets, protect: last.protect, minGrade: last.minGrade || null })) return;
+    x.hist.push(Object.assign({ t: new Date().toISOString() }, snap));
+    if (x.hist.length > 200) x.hist = x.hist.slice(-200);
+    store.set('tn_paper', x);
+  }
+  function loadPaper(force) {
+    var x = paperGet(); if (!x || !LIVE) return;
+    var P = S.paper || (S.paper = {});
+    if (P.busy || (!force && P.start === x.start && Date.now() - (P.at || 0) < 300000)) return;
+    P.busy = true; P.start = x.start;
+    rpc('app_paper', { p_code: code(), p_since: x.start }).then(function (r) { P.data = r; P.err = false; })
+      .catch(function () { P.err = true; })
+      .then(function () { P.busy = false; P.at = Date.now(); if (route().p === 'ind') render(); });
+  }
+  function paperSim(x, alerts) {
+    var ruleAt = function (t) { var h = null; x.hist.forEach(function (q) { if (q.t <= t) h = q; }); return h; };
+    var cash = x.cap, unit = x.unit, ev = [], pos = {}, open = [], closed = [], skip = { cash: 0, dup: 0, nofill: 0, wait: 0, pend: 0 }, seen = 0;
+    alerts.forEach(function (a) {
+      if (a.side && a.side !== 'buy') return;
+      if (String(a.created_at) < x.start) return;
+      var h = ruleAt(new Date(a.created_at).toISOString());
+      if (!h || (h.markets || []).indexOf(a.market) < 0) return;
+      if (!shown(Object.assign({}, a, { side: 'buy' }), { rules: h.rules, protect: h.protect, minGrade: h.minGrade }) || cancelOf(a)) return;   // 홈 목록과 같은 기준
+      seen++;
+      var o = a.out;
+      if (!o) { skip.pend++; return; }
+      if (o.st === 'wait') { skip.wait++; return; }
+      if (o.st === 'nofill' || o.st === 'skip' || !o.f || !(o.e > 0)) { skip.nofill++; return; }
+      ev.push({ t: o.f, k: 'buy', a: a });
+      if (o.h) ev.push({ t: o.h, k: 'half', a: a });
+      if (o.x) ev.push({ t: o.x, k: 'exit', a: a });
+    });
+    var ord = { exit: 0, half: 1, buy: 2 };                         // 같은 시각이면 먼저 팔고 나서 사요
+    ev.sort(function (p, q) { return p.t < q.t ? -1 : p.t > q.t ? 1 : ord[p.k] - ord[q.k]; });
+    ev.forEach(function (e) {
+      var a = e.a, o = a.out, p = pos[a.id];
+      if (e.k === 'buy') {
+        if (Object.keys(pos).some(function (k) { return pos[k].a.yt === a.yt; })) { skip.dup++; return; }
+        if (cash < unit - 1) { skip.cash++; return; }
+        cash -= unit; pos[a.id] = { a: a, rem: 1, got: 0, t: o.f };
+      } else if (p && e.k === 'half') {
+        var hv = unit * 0.5 * (o.hp / o.e); cash += hv; p.got += hv; p.rem = 0.5;
+      } else if (p) {
+        var xv = unit * p.rem * (o.xp / o.e) - unit * PAPER_FEE; cash += xv; p.got += xv;
+        closed.push({ a: a, ret: p.got / unit - 1, why: o.why, t: o.x, t0: p.t, half: !!o.h }); delete pos[a.id];
+      }
+    });
+    var hold = 0;
+    Object.keys(pos).forEach(function (k) {
+      var p = pos[k], o = p.a.out, px = o.last || o.e, val = unit * p.rem * (px / o.e);
+      hold += val;
+      open.push({ a: p.a, val: val, ret: (p.got + val - unit * PAPER_FEE) / unit - 1, px: px, t0: p.t, half: p.rem < 1, lt: o.lt });
+    });
+    open.sort(function (p, q) { return p.t0 < q.t0 ? 1 : -1; });
+    return { cash: cash, hold: hold, eq: cash + hold, ret: (cash + hold) / x.cap - 1, open: open, closed: closed, skip: skip, seen: seen };
+  }
+  var PAPER_WHY = { target: '매도 기준가', stop: '손절', time: '기간 끝 정리', trail: '나머지 매도' };
+  function mdOf(iso) { var d = new Date(iso); return isNaN(d) ? '' : kst(d, { month: 'numeric', day: 'numeric' }).replace(/\.\s?/g, '/').replace(/\/$/, ''); }
+  function paperSection() {
+    var x = paperGet();
+    var head = '<div class="line"><h2>모의 투자</h2><span class="small">' + (x ? '가상 ' + money('kr', x.cap) + ' · 이 휴대폰에만 저장' : '가상 돈으로 연습해요') + '</span></div>';
+    var how = '<p class="small" style="margin:0">지금 <b>지표 설정</b>에 맞는 매수 알림이 오면 가상 돈 <b>100만원씩</b> 자동으로 사요. 가격이 매수 기준가까지 와야 사고, 매도 기준가에 닿으면 팔고(반 매도를 켠 알림은 절반 먼저), 손절가에 닿으면 손절, 14일 동안 둘 다 안 닿으면 정리해요. 수수료·세금 0.2%를 빼고 계산해요.</p>';
+    if (!x) return '<section class="card paper">' + head + how + '<button class="btn" data-act="paperstart">1,000만원으로 모의 투자 시작</button>' +
+      '<p class="small" style="margin:0">시작한 뒤에 오는 알림부터 따라가요. 조건을 바꾸면 그때부터 새 조건으로 따라가요.</p></section>';
+    var reset = S.paperAsk
+      ? '<div class="paper-ask"><p class="small" style="margin:0">지금까지 모의 투자 기록을 지우고 지금부터 1,000만원으로 다시 시작할까요?</p><div class="btns"><button class="btn" data-act="paperreset2">다시 시작</button><button class="btn ghost" data-act="paperask">취소</button></div></div>'
+      : '<button class="link-btn" data-act="paperask">처음부터 다시 시작</button>';
+    if (!LIVE) return '<section class="card paper">' + head + '<p class="small" style="margin:0">앱이 서버와 연결되면 모의 투자 기록이 여기에 나와요.</p>' + reset + '</section>';
+    loadPaper();
+    var P = S.paper || {}, d = P.data;
+    if (!d) return '<section class="card paper">' + head + (P.err ? '<p class="small" style="margin:0">모의 투자 기록을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</p>' : '<div class="sk-lines" aria-hidden="true"><i class="sk w70"></i><i class="sk w40"></i></div>') + reset + '</section>';
+    var R = paperSim(x, d.alerts || []), days = Math.max(1, Math.ceil((Date.now() - Date.parse(x.start)) / 864e5));
+    var wins = R.closed.filter(function (c) { return c.ret > 0; }).length, real = R.closed.reduce(function (t, c) { return t + c.ret * x.unit; }, 0);
+    var big = '<div class="big2"><div><span>지금 가상 자산</span><strong>' + money('kr', Math.round(R.eq)) + '</strong><em class="' + tone(R.ret) + '">' + pct(R.ret * 100) + ' · ' + amt('kr', Math.round(R.eq - x.cap)) + '</em></div>' +
+      '<div><span>현금</span><strong>' + money('kr', Math.round(R.cash)) + '</strong><em>보유 ' + R.open.length + '종목' + (R.open.length ? ' · ' + money('kr', Math.round(R.hold)) : '') + '</em></div></div>';
+    var sk = R.skip, skipTxt = [sk.cash ? '현금 부족 ' + sk.cash : '', sk.dup ? '같은 종목 보유 중 ' + sk.dup : '', sk.nofill ? '매수 기준가까지 안 옴 ' + sk.nofill : ''].filter(Boolean).join(' · ');
+    var kv = '<div class="kv"><div class="line"><span>시작</span><b>' + mdOf(x.start) + ' · ' + days + '일째</b></div>' +
+      '<div class="line"><span>끝난 거래</span><b>' + R.closed.length + '번' + (R.closed.length ? ' · 이긴 비율 ' + Math.round(wins / R.closed.length * 100) + '%' : '') + '</b></div>' +
+      (R.closed.length ? '<div class="line"><span>판 것 손익</span><b class="' + tone(real) + '">' + amt('kr', Math.round(real)) + '</b></div>' : '') +
+      (skipTxt ? '<div class="line"><span>안 산 알림</span><b class="small">' + skipTxt + '</b></div>' : '') + '</div>';
+    var waitTxt = sk.wait || sk.pend ? '<p class="small" style="margin:0">매수 기준가를 기다리는 알림 ' + (sk.wait + sk.pend) + '개</p>' : '';
+    var row = function (a, right, sub) {
+      return '<div class="prow"><div><b>' + esc(a.name || a.yt) + '</b><small>' + sub + '</small></div><div class="fv">' + right + '</div></div>';
+    };
+    var orow = function (q) {
+      var m = q.a.market;
+      return row(q.a, '<b class="' + tone(q.ret) + '">' + pct(q.ret * 100) + '</b><small>지금 ' + money(m, q.px) + '</small>', MARKET[m] + ' · ' + mdOf(q.t0) + ' ' + money(m, q.a.out.e) + '에 삼' + (q.half ? ' · 절반 팖' : ''));
+    };
+    var openList = R.open.length ? '<h3 class="sub-h">보유 중 ' + R.open.length + '종목</h3>' + R.open.slice(0, 5).map(orow).join('') +
+      (R.open.length > 5 ? '<details class="pmore"><summary>나머지 ' + (R.open.length - 5) + '종목 보기</summary>' + R.open.slice(5).map(orow).join('') + '</details>' : '') : '';
+    var closedList = R.closed.length ? '<h3 class="sub-h">최근 판 종목</h3>' + R.closed.slice(-8).reverse().map(function (c) {
+      var m = c.a.market;
+      return row(c.a, '<b class="' + tone(c.ret) + '">' + pct(c.ret * 100) + '</b><small>' + (PAPER_WHY[c.why] || '매도') + '</small>', MARKET[m] + ' · ' + mdOf(c.t0) + ' 삼 → ' + mdOf(c.t) + ' 팖');
+    }).join('') : '';
+    var empty = !R.open.length && !R.closed.length ? '<p class="info">' + (R.seen ? '조건에 맞는 알림은 왔지만 아직 산 종목이 없어요.' : '아직 조건에 맞는 매수 알림이 없어요. 알림이 오고 매수 기준가에 닿으면 자동으로 사요.') + '</p>' : '';
+    return '<section class="card paper">' + head + big + kv + waitTxt + empty + openList + closedList +
+      '<p class="small" style="margin:0">1시간마다 새로 정리돼요 · 보유 중 수익률은 팔 때 수수료를 뺀 값이에요</p>' + reset + '</section>';
   }
   function statSection(p) {
     var R = curStats(p), mks = ['kr', 'us', 'crypto'].filter(function (mk) { return p.markets.indexOf(mk) >= 0; });
@@ -2601,7 +2714,7 @@
           : !R || R.loading ? '<p class="small" style="margin:0">계산 중…</p>'
           : R.err || !R.data ? '<p class="small" style="margin:0">성적을 불러오지 못했어요.</p>'
           : marketStat(S.cm, R.data[S.cm])) +
-        '<p class="small" style="margin:0">바꿀 때마다 맨 위 <b>내 설정 예상 성적</b>도 같이 바뀌어요.</p>';
+        '<p class="small" style="margin:0">조건을 바꾸면 그때부터 <b>모의 투자</b>도 새 조건으로 따라가요.</p>';
     }
     return '<section class="card"><h2>받을 매수 알림</h2><div class="grades four presets" role="radiogroup" aria-label="미리 정한 설정">' + chips + '</div>' + body +
       '</section>';
@@ -2680,9 +2793,9 @@
     var p = prefs();
     return top('<h1 class="ltitle">지표 설정</h1>', '', demoBar() +
         '<p class="notice">받을 매수 알림을 정해요. 홈 목록과 푸시 알림 모두 이 조건으로 걸러져요.</p>') +
-      '<main class="page">' + glanceCard(p) + statSection(p) + condSection(p) + protectSection(p) +
+      '<main class="page">' + glanceCard(p) + paperSection() + condSection(p) + protectSection(p) +
       '<a class="link-row" href="#/stats">매수 신호 실제 성적 (실제로 맞았는지) →</a>' +
-      '<p class="foot-note">과거 성적은 국장·미장 약 3년, 코인 2년치 1시간봉으로 알림마다 100만원씩 샀다고 치고, 수수료 0.2%를 빼고 계산했어요. 수익성은 한 번 살 때 평균 수익률, 안정성은 알림이 있었던 달 중 수익 난 달의 비율이에요. 과거 성적은 미래 수익을 보장하지 않아요. 투자 참고용 정보이며 투자자문이 아니에요.</p></main>' + menu('ind');
+      '<p class="foot-note">모의 투자는 실제 돈이 움직이지 않는 연습이에요. 알림 뒤 1시간봉 가격으로 \'알림대로 샀다면\'을 계산해서 실제 체결과 다를 수 있어요. 과거·모의 성적은 미래 수익을 보장하지 않아요. 투자 참고용 정보이며 투자자문이 아니에요.</p></main>' + menu('ind');
   }
   function pageSettings() {
     var p = prefs(), on = pushOn(), mk = p.markets;
@@ -2768,7 +2881,7 @@
       sec('시장 탭', li(['<b>24시간 시세</b>: 국장·미장이 닫힌 밤과 주말에도 바이낸스에서 24시간 거래되는 주식 선물 가격으로 장 마감 뒤 움직임을 보여 줘요. 코인은 업비트 원화 시세예요. 국장·미장·코인을 골라 보고, 누르면 차트가 열려요.', '<b>월가 픽</b>: 미국 큰 기관이 SEC에 낸 보유 공시(13F)를 모아 많이 산 종목을 보여 줘요.'])) +
       sec('메뉴 위 선물 막대', '<ul><li><b>코스피200 선물</b>(밤에는 야간선물) 가격과 S&P500 · 나스닥100 · 다우 <b>지수 선물</b>의 등락을 보여 줘요. 코스피200 선물을 받지 못하면 미국에 상장된 한국 ETF(EWY)로 대신 보여 줘요. 밤(오후 6시 ~ 아침 6시)에는 <b>야간 선물</b>로 표시돼요.</li><li>누르면 가격, 오늘 흐름 그래프, 기준 시각이 펼쳐져요. 5분마다 새로 받고, 거래소 기준 약 10분 늦은 값이에요.</li></ul>') +
       sec('알림이 오면 이 순서로', '<ol><li>앱에서 매수 기준가·손절가를 확인해요.</li><li>증권사 앱에서 <b>현재가</b>를 꼭 다시 봐요. 국장 시세는 늦을 수 있어요.</li><li>지정가로 주문해요. 한 종목에 돈을 너무 많이 넣지 않아요.</li><li>손절가에 알림이나 주문을 걸어 둬요.</li><li>샀다면 타점 화면에서 <b>내 보유에 넣기</b>로 수량과 단가를 넣어요.</li></ol>') +
-      sec('지표 설정 · 수익성 · 안정성', li(['<b>지표 설정</b> 탭에서 받을 매수 알림 조건을 골라요. 처음이면 <b>기본</b>으로 시작해 보세요.', '<b>수익성</b>: 알림대로 100만원씩 샀을 때 한 번 살 때 평균 수익률(수수료 포함)이에요.', '<b>안정성</b>: 알림이 있었던 달 중 수익 난 달의 비율이에요.', '모두 과거 데이터로 계산한 값이라 앞으로도 그렇다는 보장은 없어요.'])) +
+      sec('지표 설정 · 모의 투자', li(['<b>지표 설정</b> 탭에서 받을 매수 알림 조건을 골라요. 처음이면 <b>기본</b>으로 시작해 보세요.', '<b>모의 투자</b>: 시작하면 그 뒤로 내 조건에 맞는 매수 알림이 올 때마다 가상 돈 100만원씩 자동으로 사고팔아요. 매수 기준가에 와야 사고, 매도 기준가·손절가에 닿거나 14일이 지나면 팔아요. 수수료·세금 0.2%를 빼요.', '조건을 바꾸면 그때부터 새 조건으로 따라가요. 기록은 이 휴대폰에만 저장돼요.', '실제 돈은 움직이지 않고, 실제 체결과 다를 수 있어요.'])) +
       sec('장 시간 (한국 시간)', li(['국장: 평일 09:00 ~ 15:30', '미장 데이마켓(주간거래): 10:00 ~ 18:00 · 서머타임 09:00 ~ 17:00 · 대체거래소라 거래가 적어요', '미장 프리마켓: 18:00 ~ 23:30 · 서머타임 17:00 ~ 22:30',
         '미장 정규장: 23:30 ~ 다음 날 06:00 · 서머타임 22:30 ~ 05:00', '미장 애프터마켓: 06:00 ~ 10:00 · 서머타임 05:00 ~ 09:00 · 증권사마다 끝나는 시간이 달라요', '코인: 24시간',
         '미장 타점 알림은 프리마켓 · 정규장 · 애프터마켓 모두 확인해요. 시간외 알림에는 <b>프리마켓</b> · <b>애프터마켓</b> 표시가 붙고, 거래가 적어 가격이 크게 튈 수 있으니 지정가로 주문하세요. 데이마켓(주간거래)은 아직 타점 알림이 없고, 보유 종목 가격만 보여 드려요.',
@@ -3147,6 +3260,9 @@
         } });
       }).catch(function (e) { paErr(e); render(); });
     },
+    paperstart: function () { paperStart(); loadPaper(true); render(); toast('모의 투자를 시작했어요. 이제부터 오는 알림을 따라가요', { kind: 'ok' }); },
+    paperask: function () { S.paperAsk = !S.paperAsk; render(); },
+    paperreset2: function () { paperStart(); loadPaper(true); render(); toast('모의 투자를 처음부터 다시 시작했어요', { kind: 'ok' }); },
     hmk: function (t) { S.hmk = t.dataset.v; store.set('tn_hold_mk', S.hmk); S.hopen = null; render(); },
     hjump: function (t) { var el = document.getElementById('hc-' + t.dataset.v); if (el) el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }); },
     mkt: function (t) { location.replace('#/' + (t.dataset.v === 'wall' ? 'wall' : 'night')); },
