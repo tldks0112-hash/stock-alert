@@ -100,6 +100,20 @@ def recent_alerts(since):
     return [x for x in r.json() if x.get("yt")]
 
 
+def buy_alerts_since(since):
+    """since 이후 매수 알림 (매수가 도착 알림용): 기준가 · 손절가 · 매도가 · 점검 결과 · 모의 투자 결과(out)"""
+    r = _check(requests.get(f"{URL}/rest/v1/alerts", timeout=15, headers=_headers(),
+                            params={"select": "id,created_at,market,yt,name,side,price,buy,stop,sell,score,grade,misses,flags,out",
+                                    "side": "eq.buy", "created_at": f"gte.{since.isoformat()}",
+                                    "order": "created_at.desc", "limit": "500"}))
+    return [x for x in r.json() if x.get("yt") and x.get("buy") and x.get("stop")]
+
+
+def touch_alert(i, touch):
+    """매수 알림에 '매수가 도착' 표시 (처음 표시하면 True · 이미 있거나 취소된 알림이면 False)"""
+    return int(rpc("engine_alert_touch", {"p_id": int(i), "p_touch": touch}) or 0) == 1
+
+
 def recent_alert_yts(since):
     """since 이후 앱 알림이 나온 종목 코드들 (차트 갱신 대상)"""
     return {x["yt"] for x in recent_alerts(since)}

@@ -268,6 +268,11 @@ THEME_OF = {
 }
 
 
+# 인버스(하락에 거는) ETF: 분야 뉴스의 호재 · 악재를 반대로 보여 줘요 (반도체 호재 = SOXS에는 악재)
+INVERSE = {"SOXS", "SQQQ", "PSQ", "SPXU", "SPXS", "SH", "TECS", "FNGD", "TZA", "LABD", "FAZ", "GDXD", "DUST", "ZSL",
+           "TMV", "TBT", "SCO", "BITI", "252670.KS", "114800.KS", "251340.KS"}
+
+
 def theme_of(yt):
     return THEME_OF.get(yt)
 
@@ -351,7 +356,9 @@ def news_job(rt, book, now):
                 tq = THEME_Q[th][0]
                 more = nnews(tq, now) if (NAVER_ID and NAVER_KEY) else gnews(f'"{tq}" when:3d', "ko", now)
                 seen = {x["u"] for x in items}
-                items = items + [{**x, "th": th} for x in more if x["u"] not in seen][:NEWS_KEEP - len(items)]
+                inv = yt in INVERSE               # 인버스 ETF: 분야 뉴스의 호재 · 악재를 반대로
+                items = items + [{**x, "th": th, **({"k": flip_tone(x.get("k"))} if inv else {})}
+                                 for x in more if x["u"] not in seen][:NEWS_KEEP - len(items)]
             except Exception:
                 pass
         return yt, m, items
@@ -705,26 +712,44 @@ KEYS = re.compile(r"(실적|영업이익|영업익|매출|순이익|어닝|가�
 TAGS = re.compile(r"^\s*(\[[^\]]{0,14}\]|【[^】]{0,14}】|\([^)]{0,8}\))\s*")
 
 # ---------- 호재 · 악재 (제목 낱말 규칙 · 참고용) ----------
-GOOD_P = re.compile(r"(흑자\s?전환|적자\s?(축소|탈출|개선)|우려\s?(해소|완화)|규제\s?(완화|해제)|소송\s?(승소|기각)|무죄|제재\s?(해제|면제)|"
-                    r"관세\s?(인하|면제|유예|철회)|불확실성\s?해소|목표\s?주?가\s?(상향|올)|투자의견\s?상향|신용등급\s?상향)")
-BAD_P = re.compile(r"(흑자\s?(축소|감소)|적자\s?(전환|확대|지속)|(영업)?이익\s?(감소|급감|반토막)|매출\s?(감소|급감)|수주\s?(취소|해지)|"
+# 2026-12-06 손봄: '급등했나 · 반등에도 · 최대 실적에도'처럼 뒤집히는 말, 끝에 붙은 [급등주 지금은] 같은 꼬리표,
+#   '수출 제한 · 제동 · 반토막 · 털썩' 같은 악재 낱말, '급증 · 호조 · 최다 · 경신' 같은 호재 낱말을 더했어요.
+#   P(문구)를 먼저 세고 지운 뒤 W(낱말)를 세요. 인버스 ETF의 분야 이슈는 issues_job에서 뒤집어요.
+GOOD_P = re.compile(r"(흑자\s?전환|적자\s?(축소|탈출|개선)|우려\s?(해소|완화)|규제\s?(완화|해제)|소송\s?(승소|기각)|무죄|무혐의|제재\s?(해제|면제)|"
+                    r"관세\s?(인하|면제|유예|철회)|불확실성\s?해소|목표\s?주?가\s?(상향|올)|투자의견\s?상향|신용등급\s?상향|"
+                    r"(리콜|조사|수사|소송|청원)\s?(\S{0,4}\s?)?(종결|기각|철회|취하)|"
+                    r"(급락|하락|약세|악재|우려|부진|쇼크)\s?(을|를)?\s?(딛고|뚫고|이겨내고|털고|에도)\s?(\S{0,6}\s?)?(반등|상승|강세|회복|올라)|"
+                    r"(하락|급락|약세|악재|우려|부진)\s?에도\s?(\S{0,8}\s?)?(상승|강세|반등|선방|견조|올라)|"
+                    r"(매출|이익|영업익|순익|수출|판매|수주|주문|가입자|출하)\s?(\S{0,8}\s?)?(급증|증가|성장|확대|늘어|늘|사상\s?최대|최다)|"
+                    r"공매도\s?(잔고)?\s?[\d조억천만원.,\s]*(감소|줄|↓|급감)|(손실|적자|부채|재고)\s?(\S{0,6}\s?)?(감소|축소|줄))")
+BAD_P = re.compile(r"(흑자\s?(축소|감소)|적자\s?(전환|확대|지속)|(영업)?이익\s?(감소|급감|반토막)|매출\s?(\S{0,6}\s?)?(감소|급감|역성장)|수주\s?(취소|해지)|"
                    r"계약\s?(해지|취소|파기)|목표\s?주?가\s?(하향|낮)|투자의견\s?하향|신용등급\s?하향|기대\s?(이하|하회)|컨센서스\s?하회|"
-                   r"(출시|발표|상장|계약|인수|승인|허가)\s?(연기|지연|무산|불발|실패|좌초|반려))")
+                   r"(출시|발표|상장|계약|인수|승인|허가)\s?(연기|지연|무산|불발|실패|좌초|반려)|"
+                   r"(수출|판매|거래|기술)\s?(\S{0,6}\s?)?(제한|규제|통제|금지|중단)|"
+                   r"(반등|상승|급등|강세|호재|최대\s?실적|사상\s?최대|호실적|흑자)\s?(에도|에도\s?불구)|너무\s?(급등|올랐|오른|뛰|비싸)|"
+                   r"공매도\s?(잔고)?\s?[\d조억천만원.,\s]*(증가|늘|↑|급증|최대)|"
+                   r"(부채|손실|적자|재고|연체|비용|리스크|불확실성|변동성)\s?(\S{0,6}\s?)?(증가|급증|확대|늘)|"
+                   r"(CEO|대표|임원|회장|최대\s?주주|내부자|창업자)\S{0,4}\s?(\S{0,12}\s?){0,3}(매도|매각|처분)|"
+                   r"(지분|주주\s?가치|주식\s?가치)\s?(\S{0,8}\s?)?희석)")
 GOOD_W = re.compile(r"(수주|공급\s?계약|계약\s?체결|흑자|사상\s?최대|역대\s?최대|최대\s?실적|호실적|실적\s?개선|어닝\s?서프라이즈|깜짝\s?실적|"
-                    r"상회|매수\s?의견|신고가|급등|강세|상한가|승인|허가|인수|투자\s?유치|자사주\s?(매입|소각)|배당\s?(확대|증가|인상)|특허|"
+                    r"상회|매수\s?의견|신고가|급등|강세|상한가|승인|허가|인수|투자\s?유치|자사주\s?(매입|소각)|배당\s?(확대|증가|인상)|특허\s?(취득|획득|등록)|"
                     r"파트너십|협약|MOU|출시|증설|수혜|반등|돌파|턴어라운드|선정|독점|기대감|호재|훈풍|순매수|순유입|최고치|"
+                    r"급증|호조|최다|경신|질주|신기록|최고가|사상\s?최고|회복|저평가|매력|러브콜|낙관|청신호|날개|껑충|급반등|"
                     r"\bbeats?\b|upgrade|record high|surge|soar|jump|rall(y|ies)|approv)", re.I)
 BAD_W = re.compile(r"(적자|손실|매도\s?의견|급락|약세|하한가|신저가|리콜|소송|제재|압수수색|횡령|배임|유상\s?증자|감자|상장\s?폐지|"
                    r"거래\s?정지|관리\s?종목|불성실|파업|화재|철회|쇼크|부진|급감|우려|경고|악재|폭락|하회|순매도|"
                    r"순유출|자금\s?유출|증발|최악|최저치|전환사채|블록딜|오버행|보호예수\s?해제|투자\s?경고|투자\s?주의|"
+                   r"털썩|추락|곤두박질|반토막|위협|제동|파문|구멍|지각|중재|직면|논란|긴장|공포|충격|흔들|비상|먹구름|적신호|경계감|"
+                   r"이탈|실패|분쟁|둔화|사이드카|서킷\s?브레이커|하락세|급락세|조정\s?압력|발목|타격|역풍|불확실|과징금|벌금|결함|중대\s?결함|해킹|유출\s?사고|"
                    r"\bmiss(es|ed)?\b|downgrade|plunge|tumble|slump|lawsuit|probe|recall|sell-?off)", re.I)
-WEAK_G = re.compile(r"(상승|오름|올라|↑|▲)")
+WEAK_G = re.compile(r"(상승|오름|올라|↑|▲|증가)")
 WEAK_B = re.compile(r"(하락|내림|내려|↓|▼|감소|연기|지연|조사|규제)")
+TAG_ANY = re.compile(r"[\[【][^\]】]{0,16}[\]】]")              # 제목 앞뒤 [단독] [급등주 지금은] 같은 꼬리표는 빼고 봐요
 
 
 def news_tone(title, desc=""):
     """기사 제목(+요약) → 'good'(호재) · 'bad'(악재) · None — 낱말 규칙이라 틀릴 수 있어요"""
-    t, d = title or "", desc or ""
+    t, d = TAG_ANY.sub(" ", title or ""), TAG_ANY.sub(" ", desc or "")
     sc = 0.0
     for txt, w in ((t, 2.0), (d, 0.7)):
         if not txt:
@@ -734,6 +759,10 @@ def news_tone(title, desc=""):
         sc += w * (len(GOOD_W.findall(x)) - len(BAD_W.findall(x)))
         sc += w * 0.5 * (len(WEAK_G.findall(x)) - len(WEAK_B.findall(x)))
     return "good" if sc >= 1.0 else ("bad" if sc <= -1.0 else None)
+
+
+def flip_tone(k):
+    return {"good": "bad", "bad": "good"}.get(k, k)
 
 
 def _plain(t):
@@ -1057,7 +1086,11 @@ def issues_job(rt, book, now):
         if th and not items:              # ETF: 이름 기사가 없으면(또는 못 가져오면) 분야 이슈로
             try:
                 tq, tnames = THEME_Q[th]
-                return yt, m, _issue_items(fetch(tq, f'"{tq}" when:1d', "ko"), tnames, None), th
+                items = _issue_items(fetch(tq, f'"{tq}" when:1d', "ko"), tnames, None)
+                if yt in INVERSE:                 # 인버스: 분야 호재는 이 ETF엔 악재
+                    for x in items:
+                        x["k"] = flip_tone(x["k"])
+                return yt, m, items, th
             except Exception:
                 pass
         return yt, m, items, None
@@ -1072,6 +1105,8 @@ def issues_job(rt, book, now):
                    "good": sum(1 for x in items if x["k"] == "good"), "bad": sum(1 for x in items if x["k"] == "bad")}
             if th:
                 iss["theme"] = th
+                if yt in INVERSE:
+                    iss["inv"] = True
             rows.append({"yt": yt, "market": m, "updated_at": now.isoformat(), "issues": iss})
     if rows:
         holdings._upsert("news", rows, "yt")

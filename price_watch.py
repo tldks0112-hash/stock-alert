@@ -81,17 +81,10 @@ def watching(rt, market, now):
     return us_ext_open(rt, now) if market == "us" else rt.is_open(market, now)
 
 
-def run(rt, now):
-    if not ab.enabled():
-        return ""
-    rows = ab.get_price_alerts()
-    if not rows:
-        return ""
-    live = [r for r in rows if watching(rt, r["market"], now)]
-    if not live:
-        return f" · 가격 알림 대기 {len(rows)}개"
-    us = sorted({r["yt"] for r in live if r["market"] == "us"})
-    other = sorted({r["yt"] for r in live if r["market"] != "us"})
+def live_data(rt, rows, now):
+    """rows의 종목들 최근 5분봉 (국장은 네이버 실시간 1분봉을 덧붙이고, 미장은 프리·애프터마켓까지) — 매수가 도착 알림도 같이 씀"""
+    us = sorted({r["yt"] for r in rows if r["market"] == "us"})
+    other = sorted({r["yt"] for r in rows if r["market"] != "us"})
     data = rt.fetch_many(other, "2d", "5m") if other else {}
     kr = [t for t in other if t.endswith((".KS", ".KQ"))]
     if kr:                                   # 국장은 네이버 실시간 1분봉으로 (야후는 15~20분 늦음)
@@ -103,6 +96,19 @@ def run(rt, now):
             pass
     if us:                                   # 미장은 프리·애프터마켓 가격까지
         data.update(rt.fetch_many(us, "2d", "5m", prepost=True))
+    return data
+
+
+def run(rt, now):
+    if not ab.enabled():
+        return ""
+    rows = ab.get_price_alerts()
+    if not rows:
+        return ""
+    live = [r for r in rows if watching(rt, r["market"], now)]
+    if not live:
+        return f" · 가격 알림 대기 {len(rows)}개"
+    data = live_data(rt, live, now)
     hits = []
     for r in live:
         try:

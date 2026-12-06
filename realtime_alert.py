@@ -63,6 +63,10 @@ try:                                   # 가격 알림 파일을 아직 안 올�
     import price_watch
 except ImportError:
     price_watch = None
+try:                                   # 매수가 도착 알림 (파일이 없어도 엔진은 그대로)
+    import buy_touch
+except ImportError:
+    buy_touch = None
 try:                                   # 의견 답글 메일 (파일이 없어도 엔진은 그대로)
     import mailer
 except ImportError:
@@ -1824,6 +1828,11 @@ def main():
         send_cancels(now)
     except Exception as e:
         log(f"돌파 취소 처리 실패 ({app_bridge.why(e)})")
+    try:                                          # 카톡으로 보낸 매수 알림 번호 (매수가 도착 카톡용)
+        if buy_touch:
+            buy_touch.remember_kakao(book, alerts, now)
+    except Exception as e:
+        log(f"카톡 알림 번호 기록 실패 ({type(e).__name__})")
     try:                                          # 앱 '시장 분위기' · '다가오는 일정' 카드
         if app_bridge.enabled():
             app_bridge.put_kv("mkt_ctx", market_ctx_kv(book, now))
@@ -1847,6 +1856,12 @@ def main():
     except Exception as e:
         log(f"가격 알림 실패 ({app_bridge.why(e)})")
         hold_note += " · 가격 알림 실패"
+    try:                                          # 매수 알림 뒤 가격이 매수 기준가에 닿으면 한 번 더 (앱 푸시 · 카톡)
+        if buy_touch:
+            hold_note += buy_touch.run(sys.modules[__name__], book, now)
+    except Exception as e:
+        log(f"매수가 도착 알림 실패 ({app_bridge.why(e)})")
+        hold_note += " · 매수가 도착 알림 실패"
     try:                                          # 월가 픽: 30분마다 새 13F 공시 확인
         if wallst:
             hold_note += wallst.run(sys.modules[__name__], book, now)
