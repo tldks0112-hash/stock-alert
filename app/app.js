@@ -639,7 +639,10 @@
     }
     return { open: false, text: '휴장' };
   }
-  // 미장 시간대별 거래: 데이마켓(한국 낮, 대체거래소) · 프리마켓 · 정규장 · 애프터마켓 (미국 동부시간 기준으로 계산 → 서머타임 자동 반영)
+  // 미장 시간대별 거래: 데이마켓(한국 낮) · 프리마켓 · 정규장 · 애프터마켓 (미국 동부시간 기준으로 계산 → 서머타임 자동 반영)
+  // 2026-12-06(일) 21:00 뉴욕(= 12-07 월 11:00 한국)부터 나스닥이 평일 23시간 거래: 야간 세션 21:00~04:00 · 20:00~21:00은 쉬는 시간
+  var US23_AT = Date.UTC(2026, 11, 7, 2, 0);
+  function us23(now) { return (now || new Date()).getTime() >= US23_AT; }
   function usTradeDay(y, m, d) { var w = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); return w > 0 && w < 6 && !HOLI.us[ymd(y, m, d)]; }
   function usSession(now) {
     var tz = SESS.us.tz, p = tzParts(now, tz), key = ymd(p.y, p.m, p.d), today = usTradeDay(p.y, p.m, p.d);
@@ -649,8 +652,22 @@
     if (today && p.min >= 240 && p.min < SESS.us.open) return { k: 'pre', name: '프리마켓', text: T(SESS.us.open) + ' 정규장' };
     if (today && p.min >= SESS.us.open && p.min < close) return { k: 'reg', name: '정규장', text: T(close) + (close !== SESS.us.close ? ' 조기 마감' : ' 마감') };
     if (today && p.min >= close && p.min < afterEnd) return { k: 'after', name: '애프터마켓', text: T(afterEnd) + '까지' };
+    if (us23(now)) {                     // 나스닥 23시간 거래 (야간 세션은 다음 거래일 몫이라 다음 날이 거래일일 때만)
+      if (today && p.min < 240) return { k: 'day', name: '나스닥 데이마켓', text: T(240) + ' 프리마켓' };
+      if (next && p.min >= 1200 && p.min < 1260) return { k: 'pause', name: '쉬는 시간', text: T(1260) + ' 나스닥 데이마켓' };
+      if (next && p.min >= 1260) return { k: 'day', name: '나스닥 데이마켓', text: T(240, true) + ' 프리마켓' };
+      return null;
+    }
     if (today && p.min < 240) return { k: 'day', name: '데이마켓', text: T(240) + ' 프리마켓' };
     if (next && p.min >= 1200) return { k: 'day', name: '데이마켓', text: T(240, true) + ' 프리마켓' };
+    return null;
+  }
+  function krSession(now) {               // 국장 넥스트레이드 장외 거래: 프리마켓 08:00~08:50 · 애프터마켓 15:40~20:00
+    var p = tzParts(now, SESS.kr.tz), wd = new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
+    if (wd === 0 || wd === 6 || HOLI.kr[ymd(p.y, p.m, p.d)]) return null;
+    if (p.min >= 480 && p.min < 530) return { name: '프리마켓', text: '09:00 정규장' };
+    if (p.min >= 930 && p.min < 940) return { name: '장 마감', text: '15:40 애프터마켓', gap: true };
+    if (p.min >= 940 && p.min < 1200) return { name: '애프터마켓', text: '20:00까지' };
     return null;
   }
   function hoursLine(p) {
@@ -658,7 +675,8 @@
     return '<p class="hours" aria-label="장 시간 (한국 시간)">' + ['kr', 'us', 'crypto'].filter(function (mk) { return p.markets.indexOf(mk) >= 0; }).map(function (mk) {
       var u = mk === 'us' ? usSession(now) : null;
       if (u) return '<span><i class="' + (u.k === 'reg' ? 'on' : 'ext') + '"></i>' + MARKET[mk] + ' ' + u.name + ' · ' + u.text + '</span>';
-      var h = marketHours(mk, now);
+      var h = marketHours(mk, now), ks = mk === 'kr' && !h.open ? krSession(now) : null;
+      if (ks) return '<span><i class="' + (ks.gap ? '' : 'ext') + '"></i>' + MARKET[mk] + ' ' + ks.name + ' · ' + ks.text + '</span>';
       return '<span><i class="' + (h.open ? 'on' : '') + '"></i>' + MARKET[mk] + ' ' + (h.open ? '장중 · ' : '') + h.text + '</span>';
     }).join('') + '</p>';
   }
@@ -1155,24 +1173,55 @@
   }
   var TONE_KO = { good: '호재', bad: '악재' };
   function toneTag(k) { return k ? '<i class="tn ' + k + '">' + TONE_KO[k] + '</i>' : ''; }
+  // 기사 출처: 주소 → 한글 이름 (모르는 곳은 주소 그대로)
+  var SRC_KO = { 'yna.co.kr': '연합뉴스', 'hankyung.com': '한국경제', 'mk.co.kr': '매일경제', 'edaily.co.kr': '이데일리', 'etnews.com': '전자신문', 'chosun.com': '조선일보',
+    'joongang.co.kr': '중앙일보', 'donga.com': '동아일보', 'hani.co.kr': '한겨레', 'mt.co.kr': '머니투데이', 'news1.kr': '뉴스1', 'newsis.com': '뉴시스', 'sedaily.com': '서울경제',
+    'fnnews.com': '파이낸셜뉴스', 'asiae.co.kr': '아시아경제', 'heraldcorp.com': '헤럴드경제', 'biz.chosun.com': '조선비즈', 'zdnet.co.kr': '지디넷', 'inews24.com': '아이뉴스24',
+    'coindesk.co.kr': '코인데스크', 'blockmedia.co.kr': '블록미디어', 'yonhapnewstv.co.kr': '연합뉴스TV', 'sbs.co.kr': 'SBS', 'kbs.co.kr': 'KBS', 'mbc.co.kr': 'MBC', 'ytn.co.kr': 'YTN',
+    'reuters.com': '로이터', 'bloomberg.com': '블룸버그', 'cnbc.com': 'CNBC', 'wsj.com': 'WSJ', 'ft.com': 'FT', 'marketwatch.com': '마켓워치', 'barrons.com': '배런스', 'investing.com': '인베스팅닷컴' };
+  function srcName(s) { s = String(s || '').replace(/^www\./, ''); return SRC_KO[s] || SRC_KO[s.split('.').slice(-3).join('.')] || SRC_KO[s.split('.').slice(-2).join('.')] || s; }
+  // 기사 한 줄 (이슈·뉴스 공통): 맨 위 작은 글씨 = 호재/악재 · 출처 · 시간, 아래 = 제목 (두 줄까지), 요약은 한 줄
+  function artRow(x, o) {
+    o = o || {};
+    var tag = x.k ? '<em class="atone ' + x.k + '"><i aria-hidden="true"></i>' + TONE_KO[x.k] + '</em>' : (o.tag ? '<em class="atone"><i aria-hidden="true"></i>' + o.tag + '</em>' : '');
+    var src = x.n >= 2 ? srcName(x.s) + ' 외 ' + (x.n - 1) + '곳' : srcName(x.s) || '뉴스';
+    var brk = o.brk ? '<b class="brk">속보</b>' : '';
+    var title = o.brk ? x.t.replace(/^\s*[\[【(]\s*속보\s*[\]】)]\s*/, '') : x.t;
+    return '<a class="art ' + (x.k || '') + '" href="' + esc(x.u) + '" target="_blank" rel="noopener">' +
+      '<span class="am">' + tag + (tag ? '<span class="dotsep" aria-hidden="true">·</span>' : '') + esc(src) + '<span class="dotsep" aria-hidden="true">·</span>' + since(x.at) + (o.th ? '<span class="dotsep" aria-hidden="true">·</span>' + esc(o.th) + ' 분야' : '') + '</span>' +
+      '<span class="at">' + brk + esc(title) + '</span>' + (o.lead && x.lead ? '<span class="al">' + esc(x.lead) + '</span>' : '') + '</a>';
+  }
   function issueList(iss, n, nm) {        // 종목 '오늘의 이슈' (기사 여러 곳이 다룬 것 · 호재 · 악재는 제목 낱말로 판단)
     var xs = iss && iss.items ? iss.items.filter(function (x) { return x && x.t && /^https:\/\//.test(x.u || ''); }) : [];
     if (!xs.length) return '';
     if (n === 1) xs = xs.slice().sort(function (a, b) { return (b.k ? 1 : 0) - (a.k ? 1 : 0); });
     var th = iss.theme ? '<p class="small isth">ETF라서 ' + esc(iss.theme) + ' 분야 이슈로 보여 줘요.</p>' : '';
-    return '<div class="issues">' + (n === 1 ? '' : th) + xs.slice(0, n || 4).map(function (x) {
-      return '<a class="iss ' + (x.k || '') + '" href="' + esc(x.u) + '" target="_blank" rel="noopener">' + (toneTag(x.k) || '<i class="tn">' + (iss.theme ? '분야' : '이슈') + '</i>') +
-        '<span class="it">' + esc(x.t) + (x.lead && n !== 1 ? '<small>' + esc(x.lead) + '</small>' : '') + '</span><span class="im">' + (x.n >= 2 ? x.n + '곳' : esc(x.s || '')) + ' · ' + since(x.at) + '</span></a>';
+    return '<div class="arts' + (n === 1 ? ' one' : '') + '">' + (n === 1 ? '' : th) + xs.slice(0, n || 4).map(function (x) {
+      return artRow(x, { tag: iss.theme ? '분야' : '', lead: n !== 1 && n !== 2 });
     }).join('') + '</div>';
   }
   function issueFresh(iss) { return iss && iss.items && iss.items.length && Date.now() - new Date(iss.at).getTime() < 30 * 36e5 ? iss : null; }
-  function issueCard(list, an, NW) {       // 보유 탭 맨 위: 내 종목 오늘의 이슈 한눈에
+  function issueCard(list, an, NW) {       // 보유 탭: 내 종목 오늘의 이슈 한눈에 (종목마다 가장 중요한 것 하나 · 나머지는 펼쳐서)
     var rows = list.map(function (h) { var I = issueFresh((NW[h.yt] || {}).issues); return I ? [h, I] : null; }).filter(Boolean);
     if (!rows.length) return '';
     var g = 0, b = 0; rows.forEach(function (r) { g += r[1].good || 0; b += r[1].bad || 0; });
-    return '<details class="card acc issuecard"' + (S.issOpen === false ? '' : ' open') + '><summary><span><b>오늘의 종목 이슈</b><small class="small">' + rows.length + '종목 · <span class="red">호재 ' + g + '</span> · <span class="blue">악재 ' + b + '</span> · 지난 24시간 기사</small></span><span class="chev" aria-hidden="true"></span></summary><div class="accb">' +
-      rows.map(function (r) { return '<div class="isrow"><b>' + esc(r[0].name) + '</b>' + issueList(r[1], 2) + '</div>'; }).join('') +
-      '<p class="small" style="margin:6px 0 0">여러 언론이 다룬 기사를 묶어 핵심만 골랐어요. 호재·악재는 제목 낱말로 판단한 참고 표시라 틀릴 수 있어요. 6시간마다 새로 봐요.</p></div></details>';
+    var bar = g + b ? '<div class="issbar" role="img" aria-label="호재 ' + g + '개, 악재 ' + b + '개"><span class="g" style="flex:' + g + '"></span><span class="b" style="flex:' + b + '"></span></div>' : '';
+    var open = S.issOpen || {};
+    var grp = function (r) {
+      var h = r[0], I = r[1], xs = I.items.filter(function (x) { return x && x.t && /^https:\/\//.test(x.u || ''); });
+      if (!xs.length) return '';
+      xs = xs.slice().sort(function (p, q) { return ((q.k ? 2 : 0) + (q.n || 1)) - ((p.k ? 2 : 0) + (p.n || 1)); });
+      var more = xs.length - 1, isOpen = !!open[h.id];
+      var cnt = [I.good ? '<span class="red">호재 ' + I.good + '</span>' : '', I.bad ? '<span class="blue">악재 ' + I.bad + '</span>' : ''].filter(Boolean).join(' · ') || '이슈 ' + xs.length;
+      return '<div class="isgrp"><button class="isname" data-act="hjump" data-v="' + esc(h.id) + '"><b>' + esc(h.name) + '</b><small>' + cnt + '</small><em aria-hidden="true">›</em></button>' +
+        (I.theme ? '<p class="small isth">ETF라서 ' + esc(I.theme) + ' 분야 이슈예요</p>' : '') +
+        '<div class="arts">' + xs.slice(0, isOpen ? 4 : 1).map(function (x) { return artRow(x, { tag: I.theme ? '분야' : '', lead: !isOpen }); }).join('') + '</div>' +
+        (more > 0 ? '<button class="ismore" data-act="issmore" data-v="' + esc(h.id) + '">' + (isOpen ? '접기' : '이슈 ' + Math.min(more, 3) + '개 더 보기') + '</button>' : '') + '</div>';
+    };
+    return '<section class="card issuecard"><div class="line"><h2>오늘의 종목 이슈</h2><span class="small">지난 24시간</span></div>' +
+      '<div class="isshead">' + bar + '<p class="small"><b>' + rows.length + '종목</b> · <span class="red">호재 ' + g + '</span> · <span class="blue">악재 ' + b + '</span></p></div>' +
+      rows.map(grp).join('') +
+      '<p class="small isnote">여러 언론이 함께 다룬 기사만 골랐어요. 호재·악재는 제목 낱말로 판단한 참고 표시예요 · 6시간마다 새로 봐요</p></section>';
   }
   function topIssue(hs) {                  // 한줄 이슈: 여러 곳이 다룬 최근 기사 하나 — 낮엔 국장, 밤엔 미장 쪽을 먼저
     if (!hs || !hs.length) return null;
@@ -1244,7 +1293,7 @@
     if (!q || k === 'reg') return '';
     var age = (Date.now() - new Date(q[2]).getTime()) / 60000, live = (k === 'pre' || k === 'after') && E.s === k && age < 40;
     var dayLive = k === 'day' && E.s === 'day' && age < 40;
-    var lastAfter = k === 'day' && E.s === 'after' && age < 20 * 60;
+    var lastAfter = (k === 'day' || k === 'pause') && E.s === 'after' && age < 20 * 60;
     if (!live && !dayLive && !lastAfter) return '';
     var label = live ? (k === 'pre' ? '프리마켓' : '애프터마켓') : dayLive ? '데이마켓' : '애프터마켓 마지막';
     var pl = h.avg > 0 ? (q[0] / h.avg - 1) * 100 : null;
@@ -1588,10 +1637,9 @@
   function newsList(items, n) {
     var xs = (items || []).filter(function (x) { return x && /^https:\/\//.test(x.u || '') && x.t; }).slice(0, n || 6);
     if (!xs.length) return '';
-    return '<div class="news">' + xs.map(function (x) {
+    return '<div class="arts">' + xs.map(function (x) {
       var fresh = x.brk && Date.now() - new Date(x.at).getTime() < 6 * 3600 * 1000;
-      return '<a class="nw" href="' + esc(x.u) + '" target="_blank" rel="noopener"><span class="nt">' + toneTag(x.k) + (fresh ? '<b class="brk">속보</b>' + esc(x.t.replace(/^\s*[\[【(]\s*속보\s*[\]】)]\s*/, '')) : esc(x.t)) + '</span>' +
-        '<span class="nm">' + (x.th ? esc(x.th) + ' 분야 · ' : '') + esc(x.s || '뉴스') + ' · ' + since(x.at) + '</span></a>';
+      return artRow(x, { brk: fresh, th: x.th });
     }).join('') + '</div>';
   }
   function loadNews(yt) {
@@ -1616,6 +1664,8 @@
     var wk = { Sun: '일', Mon: '월', Tue: '화', Wed: '수', Thu: '목', Fri: '금', Sat: '토' }[p.weekday] || '';
     var off = p.weekday === 'Sat' || p.weekday === 'Sun', holi = US_HOLI.indexOf(ymd) >= 0;
     var st = off ? '주말 휴장' : holi ? '휴장일' : mins < 240 ? '장 마감' : mins < 570 ? '프리마켓' : mins < 960 ? '정규장' : mins < 1200 ? '애프터마켓' : '장 마감';
+    var us = usSession(d);                 // 나스닥 23시간 거래: 야간 세션(한국 낮)과 쉬는 시간
+    if (us23(d) && us && (us.k === 'day' || us.k === 'pause')) st = us.k === 'day' ? '나스닥 야간 세션' : '쉬는 시간(21:00 재개)';
     var ny = Date.UTC(+p.year, +p.month - 1, +p.day, h, m), gap = Math.round((d.getTime() + 9 * 3600e3 - ny) / 3600e3);
     return { hm: (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m, day: (+p.month) + '월 ' + (+p.day) + '일(' + wk + ')', st: st, gap: gap, live: st === '정규장' };
   }
@@ -1647,7 +1697,7 @@
     var hasK = F.some(function (x) { return x.key === 'K200N'; });
     var hasE = F.some(function (x) { return x.key === 'EWY'; });
     return '<div class="futpanel">' + (U ? '<p class="fus">' + usLine() + '</p>' : '') + rows + (hasK ? '' : '<p class="small">' + (hasE ? '코스피200 야간선물을 받지 못해, 미국에 상장된 한국 주식 ETF(EWY)로 밤사이 흐름을 대신 보여 드려요.' : '코스피200 야간선물을 지금 받지 못했어요.') + '</p>') +
-      '<a class="fnight" href="#/night"><b>24시간 시세</b><span>국장 · 미장 · 코인 · 장이 닫혀도 보기</span><em aria-hidden="true">›</em></a>' +
+      '<a class="fnight" href="#/night"><b>24시간 시세</b><span>국장 · 미장 · 장이 닫혀도 보기</span><em aria-hidden="true">›</em></a>' +
       '<p class="small">' + esc(S.fut.note || '') + ' · 5분마다 새로 받아요. 투자 판단은 증권사 앱 시세로 확인하세요.</p></div>' + bar;
   }
   function loadFut() {
@@ -1660,7 +1710,6 @@
   // ---------- 24시간 시세 (국장·미장: 바이낸스 주식 무기한 선물 · 우리 서버 kr-night 경유 / 코인: 업비트) ----------
   // 국장·미장이 닫힌 동안에도 24시간 거래되는 선물 가격으로 '장 마감 뒤 얼마나 움직였는지'를 보여 줘요. 국장 원화 가격은 어림값이에요.
   var NIGHT_CODES = ['005930', '000660', '005380', '009150', '042700', '066570', '035420', '069500'];
-  var COIN24 = ['BTC', 'ETH', 'XRP', 'SOL', 'DOGE', 'ADA'];
   function krxOpen() {                    // 지금 국장 정규장 시간인지 (휴장일은 서버가 알려 준 값으로 보정)
     var d = S.night && S.night.data;
     if (d && Date.now() - (S.night.at || 0) < 180000) return !!d.open;
@@ -1698,44 +1747,6 @@
         nightRerender(ch);
       });
   }
-  // 코인: 업비트 공개 시세를 휴대폰에서 바로 (지금 가격은 20초마다 · 24시간 그래프는 5분마다)
-  function coinList() {
-    var mine = holds().filter(function (h) { return h.market === 'crypto' && upbitMkt(h.yt); }).map(function (h) { return h.yt.split('-')[0]; });
-    var out = [];
-    COIN24.concat(mine).forEach(function (c) { if (out.indexOf(c) < 0) out.push(c); });
-    return out.slice(0, 20);
-  }
-  function loadCoin24() {
-    if (!LIVE || !window.fetch || document.visibilityState === 'hidden') return;
-    var Cn = S.coin24 || (S.coin24 = { sp: {} }), list = coinList();
-    if (Cn.busy || Date.now() - (Cn.at || 0) < 20000) return;
-    Cn.busy = true;
-    var get = function (cs) { return fetch(UPBIT.replace('candles/', '') + 'ticker?markets=' + cs.map(function (c) { return 'KRW-' + c; }).join(','), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('upbit ' + r.status); return r.json(); }); };
-    get(list).catch(function () { return get(COIN24); })                 // 상장 폐지된 코인이 섞여 있으면 기본 코인만
-      .then(function (xs) { Cn.tk = {}; (xs || []).forEach(function (x) { Cn.tk[x.market.slice(4)] = x; }); Cn.err = false; })
-      .catch(function () { Cn.err = true; })
-      .then(function () {
-        Cn.busy = false; Cn.at = Date.now(); nightRerender(true);
-        if (Date.now() - (Cn.spAt || 0) < 300000 || Cn.spBusy) return;
-        Cn.spBusy = true; Cn.spAt = Date.now();
-        Object.keys(Cn.tk || {}).reduce(function (pr, c) {                // 한 번에 몰리지 않게 하나씩
-          return pr.then(function () {
-            return fetch(UPBIT + 'minutes/60?market=KRW-' + c + '&count=25', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : []; })
-              .then(function (ks) { var pts = upbitPts(ks); if (pts.length > 1) Cn.sp[c] = pts; }).catch(function () {})
-              .then(function () { return new Promise(function (ok) { setTimeout(ok, 150); }); });
-          });
-        }, Promise.resolve()).then(function () { Cn.spBusy = false; if (route().p === 'night') chartRender(); });
-      });
-  }
-  function coinItem(c) {                  // 업비트 시세 → 목록 한 줄 값 (24시간 전 대비가 있으면 그걸로)
-    var Cn = S.coin24 || {}, x = Cn.tk && Cn.tk[c];
-    if (!x) return null;
-    var sp = (Cn.sp || {})[c], p0 = sp && sp.length > 1 ? sp[0][1] : null;
-    return { c: c, n: (holds().filter(function (h) { return h.yt === c + '-KRW'; })[0] || {}).name || COIN_KO[c] || c, est: x.trade_price,
-      chg: p0 ? (x.trade_price / p0 - 1) * 100 : x.signed_change_rate * 100, by24: !!p0, sp: sp ? sp.map(function (q) { return q[1]; }) : null,
-      hi: x.high_price, lo: x.low_price, vol: x.acc_trade_price_24h, day: x.signed_change_rate * 100 };
-  }
-  var COIN_KO = { BTC: '비트코인', ETH: '이더리움', XRP: '리플', SOL: '솔라나', DOGE: '도지코인', ADA: '에이다' };
   function nightName(x) { return x.c === '069500' ? '코스피200 (KODEX 200)' : x.n; }
   function usName(x) { var h = holds().filter(function (q) { return q.market === 'us' && q.yt && q.yt.replace(/[^A-Z0-9]/gi, '').toUpperCase() === x.c; })[0]; return x.n === x.c && h ? h.name : x.n; }
   function ymdLabel(s) { return s ? (+String(s).slice(4, 6)) + '/' + (+String(s).slice(6, 8)) : ''; }
@@ -1751,7 +1762,6 @@
       '<span class="nv"><b>≈' + money('kr', x.est) + ' <i class="' + tone(x.chg) + '">' + pct(x.chg) + '</i></b><small>' + (pl != null ? '평단 대비 <i class="' + tone(pl) + '">' + pct(pl) + '</i>' : '장 마감 뒤 · 어림값') + '</small></span><em aria-hidden="true">›</em></a>';
   }
   function nightNote(mk) {
-    if (mk === 'crypto') return '<p class="foot-note">코인 가격은 업비트 원화 시세예요. 투자 참고용이에요.</p>';
     return '<p class="foot-note">바이낸스 무기한 선물은 실제 주식이 아니라 주가를 따라 움직이는 파생상품이에요. 이 앱은 가격만 보여 주고 거래·주문 기능은 없어요. ' +
       (mk === 'us' ? '미장은 달러 가격 그대로이고, 실제 프리·애프터마켓 가격과 조금 다를 수 있어요. ' : '국장 원화 가격은 \'국장 종가 × 장 마감 뒤 선물 가격 변화율\'로 어림한 값이라 환율 변동이 빠져 있고, 다음 날 시초가와 다를 수 있어요. ') +
       '바이낸스에 있는 종목만 볼 수 있어요. 투자 참고용이에요.</p>';
@@ -1764,7 +1774,7 @@
     return '<a class="nrow" href="' + href + '"><div><b>' + esc(name) + '</b><small>' + sub + '</small></div>' + (sp && sp.length > 1 ? spark(sp, chg >= 0) : '<span></span>') +
       '<div class="fv"><b>' + (pre || '') + money(m, est) + '</b><small class="' + tone(chg) + '">' + pct(chg) + '</small></div></a>';
   }
-  var N24_TABS = [['kr', '국장'], ['us', '미장'], ['crypto', '코인']];
+  var N24_TABS = [['kr', '국장'], ['us', '미장']];          // 코인은 원래 24시간 거래라 여기서 뺐어요 (2026-12-06)
   function marketTop(on, right) {         // '시장' 칸: 24시간 시세 · 월가 픽
     S.mkt = on; store.set('tn_mkt', on);
     return top('<h1 class="ltitle">시장</h1>', right || '', '<div class="seg mkseg" role="tablist" aria-label="시장 메뉴">' +
@@ -1788,20 +1798,15 @@
       var M = (S.nightX || {})['@us'] || {}, du = M.data, uo = !!(du && du.open);
       intro = uo ? '지금은 미국 정규장이에요. 아래는 바이낸스 선물로 본 어제 종가 뒤 흐름이에요.'
         : '미국 정규장이 닫힌 동안(프리·애프터마켓·주말)에도 바이낸스에서 24시간 거래되는 <b>미국 주식 무기한 선물</b> 가격이에요. 정규장 마감(뉴욕 16:00) 뒤 얼마나 움직였는지 보여 줘요.';
+      if (us23()) intro += ' 12월 7일(월)부터는 나스닥도 평일 한국 시간 11:00~18:00(서머타임 10:00~17:00)에 직접 거래돼요. 실제 주식 가격은 증권사 앱에서 확인하세요.';
       head = (uo ? '어제 종가 대비' : '정규장 마감 뒤 움직임') + '</h2><span class="small">' + (du ? hm(new Date(du.at).toISOString()) + ' 기준 · 20초마다' : '');
       rows = !du ? (M.err ? fail : loading) : du.items.map(function (x) { return nrow('#/night/us-' + x.c, usName(x), '마감 때 ' + money('us', x.close) + ' · ' + ymdLabel(x.day), x.sp, x.est, x.chg, 'us'); }).join('');
-    } else {
-      loadCoin24();
-      var Cn = S.coin24 || {}, xs = coinList().map(coinItem).filter(Boolean), by24 = xs.some(function (x) { return x.by24; });
-      intro = '코인은 24시간 쉬지 않고 거래돼요. <b>업비트 원화 시세</b>로 지난 24시간 움직임을 보여 줘요.';
-      head = (by24 ? '24시간 전 대비' : '오늘 9시 대비') + '</h2><span class="small">' + (Cn.at ? hm(new Date(Cn.at).toISOString()) + ' 기준 · 20초마다' : '');
-      rows = !xs.length ? (Cn.err ? fail : loading) : xs.map(function (x) { return nrow('#/night/c-' + x.c, x.n, '24시간 거래대금 ' + Math.round(x.vol / 1e8).toLocaleString('ko-KR') + '억원', x.sp, x.est, x.chg, 'crypto'); }).join('');
     }
     var tabs = '<div class="ntabs" role="tablist" aria-label="시장">' + N24_TABS.map(function (q) {
       return '<button role="tab" data-act="n24" data-v="' + q[0] + '" class="tab' + (q[0] === tab ? ' on' : '') + '" aria-selected="' + (q[0] === tab) + '">' + q[1] + '</button>';
     }).join('') + '</div>';
     return marketTop('night') + '<main class="page">' + tabs +
-      '<section class="card"><p class="small" style="margin:0">' + intro + '</p>' + (U && tab !== 'crypto' ? '<p class="small nus">' + usLine() + '</p>' : '') + '</section>' +
+      '<section class="card"><p class="small" style="margin:0">' + intro + '</p>' + (U ? '<p class="small nus">' + usLine() + '</p>' : '') + '</section>' +
       '<section class="card"><div class="line"><h2>' + head + '</span></div><div class="nrows">' + rows + '</div></section>' +
       nightNote(tab) + '</main>' + menu('market');
   }
@@ -1838,22 +1843,7 @@
         '<div class="big-price"><strong>' + big + '</strong><span class="' + tone(chg) + '">' + chgTxt + ' ' + pct(chg) + '</span></div>';
     };
     var out;
-    if (/^c-/.test(id)) {                                                 // 코인 (업비트)
-      var c = id.slice(2).toUpperCase(), yt = c + '-KRW';
-      if (!/^[A-Z0-9]{2,12}$/.test(c)) return bad('이 코인은 볼 수 없어요.');
-      var a = { market: 'crypto', yt: yt };
-      setTimeout(function () { liveChart(a); loadCoin24(); }, 0);
-      var L = liveOf(a), x = coinItem(c), P = L && L.m;
-      if (!P || P.length < 2) return wait(L && L.off);
-      var hc = holdOf(function (h) { return h.yt === yt; }), avgC = hc && +hc.avg > 0 ? +hc.avg : null, last = P[P.length - 1][1], ref = P[0][1];
-      var hiC = Math.max.apply(null, P.map(function (q) { return q[1]; })), loC = Math.min.apply(null, P.map(function (q) { return q[1]; }));
-      out = head('코인 · 업비트 원화 시세', (x && x.n) || COIN_KO[c] || c, money('crypto', last), '24시간 전보다', (last / ref - 1) * 100) +
-        nightChart(P, { m: 'crypto', ref: ref, refName: '24시간 전', avg: avgC, note: '업비트 시세 · 10분마다 한 점 · 10초마다 새로 받아요' }) + '</section>' +
-        '<section class="card"><div class="ilist">' + line('24시간 최고', money('crypto', hiC), 'red') + line('24시간 최저', money('crypto', loC), 'blue') +
-        (x ? line('오늘 9시 대비', pct(x.day), tone(x.day)) + line('24시간 거래대금', (x.vol / 1e8).toLocaleString('ko-KR', { maximumFractionDigits: 0 }) + '억원') : '') +
-        (avgC ? plLine('crypto', last, avgC) : '') + '</div></section>';
-      return nightBack('#/night/crypto', '24시간 시세') + '<main class="page">' + out + nightNote('crypto') + '<a class="btn ghost" href="#/night/crypto">다른 코인 보기</a></main>' + menu('market');
-    }
+    if (id === 'crypto' || /^c-/.test(id)) { location.replace('#/night'); return ''; }   // 예전 코인 주소
     var us = /^us-/.test(id), key = us ? 'us-' + id.slice(3).toUpperCase().replace(/[^A-Z0-9]/g, '') : id;
     if (!us && NIGHT_CODES.indexOf(id) < 0) return bad('이 종목은 바이낸스에 24시간 시세가 없어요.');
     loadNight(key);
@@ -2410,16 +2400,57 @@
     return (Array.isArray(xs) ? xs : []).slice().reverse().map(function (k) { return [Math.round(Date.parse(k.candle_date_time_utc + 'Z') / 1000), +k.trade_price]; })
       .filter(function (q) { return isFinite(q[0]) && isFinite(q[1]) && q[1] > 0; });
   }
-  // 국장: 네이버 금융의 오늘 1분 시세를 우리 서버(kr-live)를 거쳐 받아요 (장중 10초마다 · 장 마감 뒤 5분마다)
+  // 국장: 네이버 금융 시세를 우리 서버(kr-live)를 거쳐 받아요 (장중·애프터마켓 10초마다 · 장 끝난 뒤 5분마다)
+  //   분 차트는 정규장 09:00~15:30에 넥스트레이드 애프터마켓 15:40~20:00까지, 프리마켓(08:00~08:50)엔 지금 가격 한 점을 더해요
+  //   시·일·월 차트도 5분마다 네이버 값으로 바꿔요
+  var LTF = ['m', 'h', 'd', 'mo'];
   function krCode(yt) { var x = /^([0-9A-Z]{6})\.K[SQ]$/.exec(yt || ''); return x ? x[1] : null; }
-  function liveOf(a) { var L = a && (a.market === 'crypto' || a.market === 'kr') && (S.live || {})[a.yt]; return L && !L.off && ((L.m && L.m.length > 1) || (L.h && L.h.length > 1)) ? L : null; }
+  function liveOf(a) { var L = a && (a.market === 'crypto' || a.market === 'kr') && (S.live || {})[a.yt]; return L && !L.off && LTF.some(function (k) { return L[k] && L[k].length > 1; }) ? L : null; }
+  function liveMerge(D, L) {             // 서버 차트에 실시간 값을 덮어써요 (지지·저항선은 서버 값 그대로)
+    if (!L) return D;
+    var o = Object.assign({}, D || {});
+    LTF.forEach(function (k) { if (L[k] && L[k].length > 1) o[k] = L[k]; });
+    return o;
+  }
+  function liveSrc(L) {                  // '실시간 네이버 시세(애프터마켓)' 같은 차트 아래 글자
+    var nv = L.src === 'naver', ss = nv ? ({ pre: '프리마켓', after: '애프터마켓' })[L.sess] || (L.closed ? '장 마감' : '') : '';
+    return '<b class="livetag">실시간</b> ' + (nv ? '네이버' : '업비트') + ' 시세' + (ss ? '(' + ss + ')' : '') + ' · ';
+  }
+  function kstHm(sec) { var k = new Date(sec * 1000 + 9 * 36e5); return k.getUTCHours() * 100 + k.getUTCMinutes(); }
+  function offHours(m, tf, P, X, T, H, B) {   // 국장 분 차트에서 정규장 밖(프리·애프터마켓) 칸을 옅게 칠해요
+    if (m !== 'kr' || tf !== 'm' || !P || P.length < 2) return '';
+    var segs = [], cur = null;
+    P.forEach(function (q, i) {
+      var t = kstHm(q[0]), k = t > 1530 ? 'after' : t < 900 ? 'pre' : '';
+      if (k && cur && cur.k === k && cur.e === i - 1) cur.e = i;
+      else if (k) segs.push(cur = { k: k, s: i, e: i }); else cur = null;
+    });
+    return segs.map(function (g) {
+      var x0 = Math.max(0, +X(Math.max(0, g.s - 0.5))), x1 = +X(g.e) + (g.e === P.length - 1 ? 1 : 0), w = Math.max(6, x1 - x0);
+      if (x0 + w > 340) x0 = 340 - w;
+      return '<rect class="ahz" x="' + x0.toFixed(1) + '" y="' + T + '" width="' + w.toFixed(1) + '" height="' + (H - T - B) + '"/>' +
+        (w >= 34 ? '<text class="ahzt" x="' + (x0 + 4).toFixed(1) + '" y="' + (T + 11) + '">' + (g.k === 'after' ? '애프터마켓' : '프리') + '</text>' : '');
+    }).join('');
+  }
+  function offNote(m, tf, P) {
+    if (m !== 'kr' || tf !== 'm' || !P || !P.some(function (q) { var t = kstHm(q[0]); return t > 1530 || t < 900; })) return '';
+    return ' · 옅은 칸: 넥스트레이드 장외 거래(프리 08:00~08:50 · 애프터 15:40~20:00)';
+  }
   function liveKr(a, L) {
     var c = krCode(a.yt), now = Date.now();
     if (!c || !LIVE || L.busy || L.off || now - (L.at || 0) < (L.closed ? 300000 : 9000)) return;
+    var all = now - (L.xAt || 0) > 300000;
     L.busy = true;
-    fetch(CFG.supabaseUrl.replace(/\/$/, '') + '/functions/v1/kr-live?c=' + c, { headers: { apikey: CFG.supabaseKey }, cache: 'no-store' })
+    fetch(CFG.supabaseUrl.replace(/\/$/, '') + '/functions/v1/kr-live?c=' + c + (all ? '&all=1' : ''), { headers: { apikey: CFG.supabaseKey }, cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('kr-live ' + r.status); return r.json(); })
-      .then(function (j) { if (j && Array.isArray(j.m) && j.m.length > 1) { L.m = j.m; L.src = 'naver'; L.ok = Date.now(); } L.closed = !(j && j.open); L.fail = 0; })
+      .then(function (j) {
+        j = j || {};
+        if (Array.isArray(j.m) && j.m.length > 1) { L.m = j.m; L.src = 'naver'; L.ok = Date.now(); }
+        var gotX = false;
+        ['h', 'd', 'mo'].forEach(function (k) { if (Array.isArray(j[k]) && j[k].length > 1) { L[k] = j[k]; L.src = 'naver'; gotX = true; } });
+        if (all) L.xAt = gotX ? Date.now() : Date.now() - 240000;               // 시·일·월을 못 받았으면 1분 뒤 다시
+        L.closed = !j.open; L.sess = j.sess || ''; L.fail = 0;
+      })
       .catch(function () { L.fail = (L.fail || 0) + 1; if (L.fail >= 3) L.off = true; })
       .then(function () { L.busy = false; L.at = Date.now(); if (route().p === 'alert' || route().p === 'night' || holdOpenYt() === a.yt) chartRender(); });
   }
@@ -2459,14 +2490,14 @@
   function chartBox(a, same) {
     var m = a.market, C = a.yt ? (S.charts || {})[a.yt] : null, D = C && C.data, lv = levelsOf(a), LVd = liveOf(a);
     if (a.yt) setTimeout(function () { loadChart(a.yt); liveChart(a); }, 0);
-    if (LVd) D = Object.assign({}, D || {}, LVd.m && LVd.m.length > 1 ? { m: LVd.m } : {}, LVd.h && LVd.h.length > 1 ? { h: LVd.h } : {});
+    if (LVd) D = liveMerge(D, LVd);
     var legend = '<div class="clegend">' + [[a.price, '알림 때 가격', 'now']].concat(lv).map(function (l) { return '<span class="' + l[2] + '"><i></i>' + l[1] + ' <b>' + money(m, l[0]) + '</b></span>'; }).join('') + '</div>';
     if (!D) return (!LIVE || !a.yt || (C && C.err) ? '' : !C || C.loading ? '<div class="chart sk-chart" aria-hidden="true"><i class="sk"></i></div>' : '<p class="small" style="margin:10px 0 0">차트는 다음 확인(5분 안)부터 보여요.</p>') + legend;
     var at = new Date(a.created_at).getTime() / 1000;
     var pick = (S.ctf || {})[a.id];
     var tf = pick && D[pick] && D[pick].length > 1 ? pick : (D.m && D.m.length > 1 && at >= D.m[0][0] ? 'm' : D.h && D.h.length > 1 && at >= D.h[0][0] ? 'h' : 'd');
     var P = D[tf] || [];
-    var liveTf = !!(LVd && ((tf === 'm' && LVd.m && LVd.m.length > 1) || (tf === 'h' && LVd.h && LVd.h.length > 1)));
+    var liveTf = !!(LVd && LVd[tf] && LVd[tf].length > 1);
     if (P.length < 2) return legend;
     var W = 340, H = 180, T = 10, B = 22, n = P.length;
     var ys = P.map(function (q) { return q[1]; }).concat(lv.map(function (l) { return l[0]; }), [a.price]);
@@ -2495,10 +2526,10 @@
     return '<div class="chead"><span class="small">지금</span><b>' + money(m, last) + '</b><span class="' + tone(vs) + '">알림 때보다 ' + pct(vs) + '</span></div>' + resLine(a, true) +
       '<div class="chart" data-chart="1"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(TF.filter(function (q) { return q[0] === tf; })[0][1] + ' 차트, 알림 지점 표시') + '">' +
       '<defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="cg0 ' + cls + '"/><stop offset="1" class="cg1"/></linearGradient></defs>' +
-      SL.svg + lines + '<path class="carea" d="' + area + '" fill="url(#cg)"/><path class="cline ' + cls + '" d="' + line + '"/>' + marks + '<g class="cx">' + xl + '</g>' +
+      offHours(m, tf, P, X, T, H, B) + SL.svg + lines + '<path class="carea" d="' + area + '" fill="url(#cg)"/><path class="cline ' + cls + '" d="' + line + '"/>' + marks + '<g class="cx">' + xl + '</g>' +
       '<line class="cscrub" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" style="display:none"/></svg><div class="ctip" style="display:none"></div></div>' +
       (SL.edge.top.length || SL.edge.bot.length ? '<p class="small srout">' + (SL.edge.top.length ? '↑ 화면 위 ' + esc(SL.edge.top.join(' · ')) : '') + (SL.edge.top.length && SL.edge.bot.length ? ' · ' : '') + (SL.edge.bot.length ? '↓ 화면 아래 ' + esc(SL.edge.bot.join(' · ')) : '') + '</p>' : '') +
-      tabs + legend + srLegend(SR, m) + srProb(SR, m) + '<p class="small cnote">' + (liveTf ? '<b class="livetag">실시간</b> ' + (LVd.src === 'naver' ? '네이버' : '업비트') + ' 시세' + (LVd.closed && LVd.src === 'naver' ? '(장 마감)' : '') + ' · ' : C && C.updated ? hm(C.updated) + ' 기준 · ' : '') + '점: 이 종목 알림이 온 곳 · 점선: 지지선·저항선(지금 기준)' + (m === 'kr' && !liveTf ? ' · 국장 시·일 차트는 15~20분 늦어요' : m === 'us' ? ' · 5분마다 새로 받아요' : '') + '</p>';
+      tabs + legend + srLegend(SR, m) + srProb(SR, m) + '<p class="small cnote">' + (liveTf ? liveSrc(LVd) : C && C.updated ? hm(C.updated) + ' 기준 · ' : '') + '점: 이 종목 알림이 온 곳 · 점선: 지지선·저항선(지금 기준)' + offNote(m, tf, P) + (m === 'kr' && !liveTf ? ' · 국장 시·일 차트는 15~20분 늦어요' : m === 'us' ? ' · 5분마다 새로 받아요' : '') + '</p>';
   }
   function holdOpen() {                  // 보유 화면에서 '종목 분석'을 펼친 종목 (수정 중이면 다시 그리지 않음)
     if (route().p !== 'hold' || !S.hopen || S.hedit) return null;
@@ -2509,7 +2540,7 @@
   function holdChart(h, an) {             // 보유 종목 '종목 분석'의 큰 차트: 분(국장 네이버 · 코인 업비트 실시간) · 시 · 일 · 월 + 지지·저항선 · 내 평단
     var m = h.market, yt = h.yt, id = 'h:' + h.id, a = { market: m, yt: yt }, C = yt ? (S.charts || {})[yt] : null, D = C && C.data, LVd = liveOf(a);
     if (yt) setTimeout(function () { loadChart(yt); liveChart(a); }, 0);
-    if (LVd) D = Object.assign({}, D || {}, LVd.m && LVd.m.length > 1 ? { m: LVd.m } : {}, LVd.h && LVd.h.length > 1 ? { h: LVd.h } : {});
+    if (LVd) D = liveMerge(D, LVd);
     var has = D ? TF.filter(function (q) { return D[q[0]] && D[q[0]].length > 1; }).map(function (q) { return q[0]; }) : [];
     if (!has.length) {
       if (LIVE && yt && (!C || C.loading)) return '<div class="chart sk-chart" aria-hidden="true"><i class="sk"></i></div>';
@@ -2517,7 +2548,7 @@
     }
     var pick = (S.ctf || {})[id], tf = pick && has.indexOf(pick) >= 0 ? pick : has[0];
     var P = D[tf], n = P.length, SR = D.sr || an.sr, avg = +h.avg > 0 ? +h.avg : null;
-    var liveTf = !!(LVd && ((tf === 'm' && LVd.m && LVd.m.length > 1) || (tf === 'h' && LVd.h && LVd.h.length > 1)));
+    var liveTf = !!(LVd && LVd[tf] && LVd[tf].length > 1);
     var W = 340, H = 180, T = 10, B = 22;
     var ys = P.map(function (q) { return q[1]; }), lo0 = Math.min.apply(null, ys), hi0 = Math.max.apply(null, ys);
     var showAvg = !!avg && avg > lo0 * 0.8 && avg < hi0 * 1.25;              // 평단이 너무 멀면 선은 빼고 글자로만
@@ -2532,22 +2563,21 @@
     var lines = showAvg ? '<line class="lvl red" x1="0" x2="' + W + '" y1="' + Y(avg) + '" y2="' + Y(avg) + '"/>' : '';
     var xl = [0, Math.floor((n - 1) / 2), n - 1].map(function (i, k) { return '<text x="' + X(i) + '" y="' + (H - 6) + '" text-anchor="' + (k === 0 ? 'start' : k === 2 ? 'end' : 'middle') + '">' + esc(tfLabel(tf, P[i][0])) + '</text>'; }).join('');
     S.chartPts = { pts: P, tf: tf, m: m, W: W, n: n };
-    var last = P[n - 1][1], vs = (last / P[0][1] - 1) * 100, span = TF_SPAN[tf][m === 'crypto' ? 1 : 0];
+    var last = P[n - 1][1], vs = (last / P[0][1] - 1) * 100, span = liveTf && m === 'kr' && tf === 'h' ? '최근 6거래일' : TF_SPAN[tf][m === 'crypto' ? 1 : 0];
     var tabs = '<div class="seg four ctabs" role="tablist" aria-label="차트 기간">' + TF.map(function (q) {
       var ok = has.indexOf(q[0]) >= 0, on = q[0] === tf;
       return '<button role="tab" data-act="ctf" data-id="' + esc(id) + '" data-v="' + q[0] + '" class="' + (on ? 'on' : '') + '" aria-selected="' + on + '"' + (ok ? '' : ' disabled') + '>' + q[1] + '</button>';
     }).join('') + '</div>';
-    var src = liveTf ? '<b class="livetag">실시간</b> ' + (LVd.src === 'naver' ? '네이버' : '업비트') + ' 시세' + (LVd.closed && LVd.src === 'naver' ? '(장 마감)' : '') + ' · '
-      : C && C.updated ? hm(C.updated) + ' 기준 · ' : '';
+    var src = liveTf ? liveSrc(LVd) : C && C.updated ? hm(C.updated) + ' 기준 · ' : '';
     var late = liveTf ? '' : m === 'kr' && tf === 'm' ? ' · 국장 분 차트는 장중에 실시간으로 바뀌어요' : (tf === 'd' || tf === 'mo') ? ' · 일·월 차트는 몇 시간마다 새로 받아요' : m === 'us' ? ' · 미장은 늦을 수 있어요' : '';
     return '<div class="hbig"><div class="chead"><span class="small">' + span + '</span><b>' + money(m, last) + '</b><span class="' + tone(vs) + '">' + pct(vs) + '</span></div>' +
       '<div class="chart" data-chart="1"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(TF.filter(function (q) { return q[0] === tf; })[0][1] + ' 차트, 지지선·저항선과 내 평단 표시') + '">' +
       '<defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="cg0 ' + cls + '"/><stop offset="1" class="cg1"/></linearGradient></defs>' +
-      SL.svg + lines + '<path class="carea" d="' + area + '" fill="url(#cg)"/><path class="cline ' + cls + '" d="' + line + '"/><g class="cx">' + xl + '</g>' +
+      offHours(m, tf, P, X, T, H, B) + SL.svg + lines + '<path class="carea" d="' + area + '" fill="url(#cg)"/><path class="cline ' + cls + '" d="' + line + '"/><g class="cx">' + xl + '</g>' +
       '<line class="cscrub" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" style="display:none"/></svg><div class="ctip" style="display:none"></div></div>' +
       (SL.edge.top.length || SL.edge.bot.length ? '<p class="small srout">' + (SL.edge.top.length ? '↑ 화면 위 ' + esc(SL.edge.top.join(' · ')) : '') + (SL.edge.top.length && SL.edge.bot.length ? ' · ' : '') + (SL.edge.bot.length ? '↓ 화면 아래 ' + esc(SL.edge.bot.join(' · ')) : '') + '</p>' : '') +
       tabs + (avg ? '<div class="clegend"><span class="red"><i></i>내 평단 <b>' + money(m, avg) + '</b>' + (showAvg ? '' : ' <small>(화면 밖)</small>') + '</span></div>' : '') +
-      '<p class="small cnote">' + src + '점선: 지지선·저항선' + (avg ? '·내 평단' : '') + ' · 차트를 누르면 그때 가격' + late + '</p></div>';
+      '<p class="small cnote">' + src + '점선: 지지선·저항선' + (avg ? '·내 평단' : '') + ' · 차트를 누르면 그때 가격' + offNote(m, tf, P) + late + '</p></div>';
   }
   function chartScrub(e) {               // 차트를 누르거나 훑으면 그때 시각 · 가격
     var box = e.target.closest && e.target.closest('.chart[data-chart]');
@@ -2568,7 +2598,7 @@
     if (cx) out.push('<p class="warn cbanner"><b>매수 신호가 취소됐어요</b> · ' + esc(tLabel(cx.at)) + ' 돌파했던 가격 아래로 다시 내려왔어요 (가짜 돌파 가능성). 아직 안 샀다면 사지 마세요. 이미 샀다면 손절가를 꼭 지키세요.</p>');
     out.push('<section class="card"><div class="name" style="font-size:13px;font-weight:400;color:var(--mut)"><span class="side ' + (buy ? 'buy">매수' : 'sell">매도') + '</span>' + esc(where(a)) + '</div>' +
       (extTag(a) ? '<p class="info" style="margin:0 0 8px">' + extTag(a) + ' 알림이에요 ' + tipBtn('ext') + '</p>' : '') + '<h1 style="margin:0;font-size:22px">' + esc(a.name) + '</h1><div class="big-price"><strong>' + money(m, a.price) + '</strong><span class="small">알림 때 가격</span></div>' + chartBox(a, ((S.feed && S.feed.alerts) || []).filter(function (x) { return akey(x) === akey(a); })) +
-      (m === 'kr' ? nightLine(krCode(a.yt)) : '') + (m === 'kr' ? '<p class="info" style="margin-top:12px">분 차트는 네이버 금융 시세로 실시간에 가깝게 보여 줘요. 주문 전에는 증권사 앱에서 현재가를 꼭 확인해 주세요.</p>' : '') + '</section>');
+      (m === 'kr' ? nightLine(krCode(a.yt)) : '') + (m === 'kr' ? '<p class="info" style="margin-top:12px">차트는 네이버 금융 시세로 실시간에 가깝게 보여 주고, 분 차트에는 넥스트레이드 애프터마켓(15:40~20:00)까지 들어가요. 주문 전에는 증권사 앱에서 현재가를 꼭 확인해 주세요.</p>' : '') + '</section>');
     var same = ((S.feed && S.feed.alerts) || []).filter(function (x) { return akey(x) === akey(a); })
       .sort(function (x, y) { return String(y.created_at).localeCompare(String(x.created_at)); });
     if (same.length > 1) out.push('<section class="card"><h2>이 종목 알림 기록 <small class="small">최근 3일 · ' + same.length + '번 · 누르면 그때 내용</small></h2><div class="tline">' + same.map(function (x) {
@@ -2878,13 +2908,14 @@
       sec('🔴 매수 알림 읽는 법', li(['<b>매수 기준가</b>: 이 가격 근처나 아래에서 사요. 지금 가격이 많이 위면 기다려요.', '<b>손절가</b>: 여기에 닿으면 팔아서 손실을 작게 끊어요. 가장 중요해요.', '<b>1차 매도</b>: 여기서 절반을 팔고, 남은 절반은 손절가를 산 가격으로 올려요.', '<b>나머지</b>: 오른 뒤 고점에서 정해진 만큼 빠지면 팔아요.', '<b>안전 점검</b>: 시장 흐름·추세·눌림·변동성·실적·과거 성적 6가지 중 몇 개를 통과했는지예요. 지표 설정의 <b>안정성 %</b>와는 다른 거예요.', '<b>추가 점검</b>: 시장 추세(상승장·횡보장·하락장), 경제 일정(CPI·PCE·FOMC·반도체 실적), 국장 외국인·기관 수급, 돌파 때 거래량, 레버리지 ETF 위험을 한 번 더 봐요. 걸리면 카드에 노란 표시가 붙어요. 돌파 매수 뒤 다시 내려오면 <b>매수 신호 취소</b> 알림이 와요.', '<b>신호 강도</b>: 지표 10가지 중 몇 %가 맞았는지예요. 60%면 10가지 중 6가지가 맞은 거예요.'])) +
       sec('🔵 매도 알림', '<p>이미 갖고 있는 종목이 약해질 때 와요. 기본으로는 <b>최근 7일 안에 매수 알림이 나간 종목</b>과 실전 기록·내 보유에 수량을 넣은 종목만 보여 줘요. 다른 종목도 갖고 있다면 설정에서 <b>모든 종목 매도 알림</b>을 켜세요. 과거 기록에서 3일 뒤 실제로 내린 건 절반 정도라 참고만 하세요.</p>') +
       sec('내 보유 탭', '<ul><li><b>+ 종목 추가</b>로 가진 종목을 넣어요. 국장·미장·코인 아무 종목이나 돼요. 수량과 평균 단가는 이 휴대폰에만 저장돼요 (설정에서 로그인하면 계정에도 저장).</li><li><b>확률 계산에 쓸 지표</b>를 고르면, 그 지표들이 지금과 같았던 지난 5년의 날들에서 1·5·20거래일 뒤 실제로 오른 비율을 보여 줘요.</li><li><b>표본 적음</b>이 붙으면 비슷한 날이 적어서 숫자가 흔들리기 쉬워요. 지표를 줄여 보세요.</li><li>상승 확률은 대부분 50% 근처예요. 평소 상승 비율과 비교해서 보세요. 미래를 보장하지 않아요.</li><li><b>…에서 보기</b>를 누르면 <b>설정 → 증권사 · 거래소 앱</b>에서 고른 앱이 열리고 종목 코드가 복사돼요. 주식 10곳, 코인은 국내 4곳·해외 5곳(바이낸스·바이비트·OKX·비트겟·코인베이스) 중에 고를 수 있어요.</li><li>미장 종목은 프리마켓·애프터마켓 때 시간외 가격을 카드 위에 따로 보여 줘요. 데이마켓(주간거래) 가격은 받을 수 있는 자료가 없어요.</li><li>종목을 지우면 아래에 <b>되돌리기</b>가 5초 동안 떠요. 보유·타점·월가 픽 화면은 맨 위에서 아래로 당기면 새로 불러와요.</li><li>카드 아래에 그 종목의 최근 뉴스 제목이 나와요. 1시간 안에 나온 기사에는 <b>속보</b>가 붙어요.</li><li><b>지금 상태</b>의 %는 지난 1년 중 오늘보다 약했던 날의 비율이에요. 80%면 1년 중 상위 20% 수준이에요.</li><li><b>종목 분석</b>을 누르면 <b>투자 원칙으로 보기</b>가 나와요. 상승 추세·신고가 돌파·실적 주도주·우량 기업·안전마진·성장 대비 적정가, 널리 알려진 6가지 원칙을 몇 % 충족하는지 보여 줘요. 특정 인물이나 단체와 관계없는 점검표예요.</li><li>가진 종목이 아니어도 수량 없이 넣으면 <b>관심</b> 묶음에 들어가요.</li><li>카드의 오각형은 상승 힘·안정감·가격 매력·성장성·재무 건강 5가지를 0~100으로 그린 거예요. 가운데 숫자는 평균(종합 점수)이고 참고용이에요.</li></ul>') +
-      sec('시장 탭', li(['<b>24시간 시세</b>: 국장·미장이 닫힌 밤과 주말에도 바이낸스에서 24시간 거래되는 주식 선물 가격으로 장 마감 뒤 움직임을 보여 줘요. 코인은 업비트 원화 시세예요. 국장·미장·코인을 골라 보고, 누르면 차트가 열려요.', '<b>월가 픽</b>: 미국 큰 기관이 SEC에 낸 보유 공시(13F)를 모아 많이 산 종목을 보여 줘요.'])) +
+      sec('시장 탭', li(['<b>24시간 시세</b>: 국장·미장이 닫힌 밤과 주말에도 바이낸스에서 24시간 거래되는 주식 선물 가격으로 장 마감 뒤 움직임을 보여 줘요. 국장·미장을 골라 보고, 누르면 차트가 열려요.', '<b>월가 픽</b>: 미국 큰 기관이 SEC에 낸 보유 공시(13F)를 모아 많이 산 종목을 보여 줘요.'])) +
       sec('메뉴 위 선물 막대', '<ul><li><b>코스피200 선물</b>(밤에는 야간선물) 가격과 S&P500 · 나스닥100 · 다우 <b>지수 선물</b>의 등락을 보여 줘요. 코스피200 선물을 받지 못하면 미국에 상장된 한국 ETF(EWY)로 대신 보여 줘요. 밤(오후 6시 ~ 아침 6시)에는 <b>야간 선물</b>로 표시돼요.</li><li>누르면 가격, 오늘 흐름 그래프, 기준 시각이 펼쳐져요. 5분마다 새로 받고, 거래소 기준 약 10분 늦은 값이에요.</li></ul>') +
       sec('알림이 오면 이 순서로', '<ol><li>앱에서 매수 기준가·손절가를 확인해요.</li><li>증권사 앱에서 <b>현재가</b>를 꼭 다시 봐요. 국장 시세는 늦을 수 있어요.</li><li>지정가로 주문해요. 한 종목에 돈을 너무 많이 넣지 않아요.</li><li>손절가에 알림이나 주문을 걸어 둬요.</li><li>샀다면 타점 화면에서 <b>내 보유에 넣기</b>로 수량과 단가를 넣어요.</li></ol>') +
       sec('지표 설정 · 모의 투자', li(['<b>지표 설정</b> 탭에서 받을 매수 알림 조건을 골라요. 처음이면 <b>기본</b>으로 시작해 보세요.', '<b>모의 투자</b>: 시작하면 그 뒤로 내 조건에 맞는 매수 알림이 올 때마다 가상 돈 100만원씩 자동으로 사고팔아요. 매수 기준가에 와야 사고, 매도 기준가·손절가에 닿거나 14일이 지나면 팔아요. 수수료·세금 0.2%를 빼요.', '조건을 바꾸면 그때부터 새 조건으로 따라가요. 기록은 이 휴대폰에만 저장돼요.', '실제 돈은 움직이지 않고, 실제 체결과 다를 수 있어요.'])) +
-      sec('장 시간 (한국 시간)', li(['국장: 평일 09:00 ~ 15:30', '미장 데이마켓(주간거래): 10:00 ~ 18:00 · 서머타임 09:00 ~ 17:00 · 대체거래소라 거래가 적어요', '미장 프리마켓: 18:00 ~ 23:30 · 서머타임 17:00 ~ 22:30',
+      sec('장 시간 (한국 시간)', li(['국장 정규장: 평일 09:00 ~ 15:30', '국장 넥스트레이드: 프리마켓 08:00 ~ 08:50 · 애프터마켓 15:40 ~ 20:00 · 국장 차트의 분 화면에 함께 보여요 (옅은 칸)',
+        '미장 나스닥 데이마켓(23시간 거래): 2026년 12월 7일(월)부터 평일 11:00 ~ 18:00 · 서머타임 10:00 ~ 17:00 · 나스닥이 직접 여는 야간 세션(뉴욕 21:00 ~ 04:00)이에요. 바로 앞 1시간(10:00 ~ 11:00 · 서머타임 09:00 ~ 10:00)은 쉬는 시간이에요. 증권사마다 주문 받는 시간이 다를 수 있어요', '미장 프리마켓: 18:00 ~ 23:30 · 서머타임 17:00 ~ 22:30',
         '미장 정규장: 23:30 ~ 다음 날 06:00 · 서머타임 22:30 ~ 05:00', '미장 애프터마켓: 06:00 ~ 10:00 · 서머타임 05:00 ~ 09:00 · 증권사마다 끝나는 시간이 달라요', '코인: 24시간',
-        '미장 타점 알림은 프리마켓 · 정규장 · 애프터마켓 모두 확인해요. 시간외 알림에는 <b>프리마켓</b> · <b>애프터마켓</b> 표시가 붙고, 거래가 적어 가격이 크게 튈 수 있으니 지정가로 주문하세요. 데이마켓(주간거래)은 아직 타점 알림이 없고, 보유 종목 가격만 보여 드려요.',
+        '미장 타점 알림은 프리마켓 · 정규장 · 애프터마켓 모두 확인해요. 시간외 알림에는 <b>프리마켓</b> · <b>애프터마켓</b> 표시가 붙고, 거래가 적어 가격이 크게 튈 수 있으니 지정가로 주문하세요. 데이마켓(나스닥 23시간 거래 포함)은 아직 타점 알림이 없어요. 거래가 쌓이고 받을 수 있는 시세 자료가 확인되면 더해 드릴게요.',
         '휴장일과 미장 조기 마감은 첫 화면 장 시간에 반영돼요. 국장 2027년 휴장일은 거래소 공식 발표 전이라 공휴일 기준이에요.'])) +
       sec('꼭 지켜 주세요', li(['손절가는 꼭 지켜요. 버티다 손실이 커지는 경우가 가장 많아요.', '빌린 돈이나 당장 필요한 돈으로 하지 않아요.', '알림은 참고 정보예요. 투자 판단과 책임은 본인에게 있어요.'])) +
       '</main>' + menu('');
@@ -3263,6 +3294,7 @@
     paperstart: function () { paperStart(); loadPaper(true); render(); toast('모의 투자를 시작했어요. 이제부터 오는 알림을 따라가요', { kind: 'ok' }); },
     paperask: function () { S.paperAsk = !S.paperAsk; render(); },
     paperreset2: function () { paperStart(); loadPaper(true); render(); toast('모의 투자를 처음부터 다시 시작했어요', { kind: 'ok' }); },
+    issmore: function (t) { S.issOpen = S.issOpen || {}; S.issOpen[t.dataset.v] = !S.issOpen[t.dataset.v]; render(); },
     hmk: function (t) { S.hmk = t.dataset.v; store.set('tn_hold_mk', S.hmk); S.hopen = null; render(); },
     hjump: function (t) { var el = document.getElementById('hc-' + t.dataset.v); if (el) el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }); },
     mkt: function (t) { location.replace('#/' + (t.dataset.v === 'wall' ? 'wall' : 'night')); },
@@ -3396,7 +3428,6 @@
     var c = e.target.classList; if (!c) return;
     if (c.contains('brk')) S.brkOpen = e.target.open; else if (c.contains('bulk')) S.bulkOpen = e.target.open; else if (c.contains('kinds')) S.kindsOpen = e.target.open;
     else if (c.contains('mctx')) S.mctxOpen = e.target.open; else if (c.contains('indsum')) S.glanceOpen = e.target.open;
-    else if (c.contains('issuecard')) S.issOpen = e.target.open;
   }, true);
   $app.addEventListener('pointermove', chartScrub);
   $app.addEventListener('pointerdown', chartScrub);
@@ -3492,8 +3523,8 @@
   setInterval(function () {              // 타점 상세 화면을 보는 동안: 코인·국장은 10초마다 실시간, 미장은 1분마다 서버 차트 확인
     if (document.visibilityState === 'visible' && route().p === 'night') {
       var nid = route().id, tb = nid && !N24_TABS.some(function (q) { return q[0] === nid; }) ? null : (S.n24 || 'kr');
-      if (tb === 'kr') loadNight(); else if (tb === 'us') loadNight('@us'); else if (tb === 'crypto') loadCoin24();
-      else if (/^c-/.test(nid)) { liveChart({ market: 'crypto', yt: nid.slice(2).toUpperCase() + '-KRW' }); loadCoin24(); }
+      if (tb === 'kr') loadNight(); else if (tb === 'us') loadNight('@us');
+      else if (/^c-/.test(nid)) { /* 예전 코인 주소 */ }
       else loadNight(/^us-/.test(nid) ? 'us-' + nid.slice(3).toUpperCase().replace(/[^A-Z0-9]/g, '') : nid);
       return;
     }
