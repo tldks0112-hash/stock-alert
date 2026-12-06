@@ -55,6 +55,10 @@ try:                                   # 주간 성적 카톡 (파일이 없어�
     import weekly_kakao
 except ImportError:
     weekly_kakao = None
+try:                                   # 모의 투자용 알림 결과 (파일이 없어도 엔진은 그대로)
+    import paper_out
+except ImportError:
+    paper_out = None
 try:                                   # 가격 알림 파일을 아직 안 올렸어도 엔진은 그대로 돌게
     import price_watch
 except ImportError:
@@ -1871,6 +1875,12 @@ def main():
     except Exception as e:
         log(f"주간 성적 카톡 실패 ({type(e).__name__})")
         hold_note += " · 주간 성적 카톡 실패"
+    try:                                          # 1시간마다: 매수 알림을 알림대로 샀다면 결과 (앱 모의 투자용)
+        if paper_out:
+            hold_note += paper_out.run(sys.modules[__name__], book, now)
+    except Exception as e:
+        log(f"모의 투자 결과 실패 ({type(e).__name__})")
+        hold_note += " · 모의 투자 결과 실패"
     save_book(book, now)
     # 공개 기록에는 종목 이름 없이 숫자만 남김
     tail = ""
