@@ -1046,3 +1046,28 @@ nav.menu a.on svg { stroke-width: 2.2; }
 .issuecard .isname em { margin-left: auto; font-style: normal; color: var(--faint); font-size: 18px; }
 .issuecard .ismore { border: 0; background: none; padding: 4px 0 6px; color: var(--mut); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .issuecard .isnote { margin: 6px 0 0; }
+
+/* 지금 사도 되는지 신호등 (2026-12-06) */
+.light { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; line-height: 1.4; min-width: 0; }
+.light i, .lightbox .lt i { width: 10px; height: 10px; border-radius: 50%; flex: none; background: #8E8E93; box-shadow: 0 0 0 3px rgba(142,142,147,.18); }
+.light b { flex: none; font-weight: 700; }
+.light span { color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.light.green i, .lightbox.green .lt i { background: #34C759; box-shadow: 0 0 0 3px rgba(52,199,89,.2); }
+.light.yellow i, .lightbox.yellow .lt i { background: #FFCC00; box-shadow: 0 0 0 3px rgba(255,204,0,.25); }
+.light.orange i, .lightbox.orange .lt i { background: #FF9500; box-shadow: 0 0 0 3px rgba(255,149,0,.22); }
+.light.red i, .lightbox.red .lt i { background: #FF3B30; box-shadow: 0 0 0 3px rgba(255,59,48,.2); }
+.light.green b { color: #248A3D; } .light.yellow b { color: #A07800; } .light.orange b { color: #C93400; } .light.red b { color: #D70015; } .light.end b { color: var(--sub); }
+.lightbox { margin: 10px 0 12px; padding: 12px 14px; border-radius: 14px; background: var(--seg, rgba(118,118,128,.12)); }
+.lightbox .lt { display: flex; align-items: center; gap: 8px; }
+.lightbox .lt b { font-size: 16px; }
+.lightbox .lt small { margin-left: auto; color: var(--sub); font-size: 12px; text-align: right; }
+.lightbox p { margin: 6px 0 0; line-height: 1.5; font-size: 14px; }
+.lightbox .lnote { margin-top: 6px; font-size: 12px; opacity: .8; }
+.lightbox.green { background: rgba(52,199,89,.12); } .lightbox.yellow { background: rgba(255,204,0,.14); }
+.lightbox.orange { background: rgba(255,149,0,.13); } .lightbox.red { background: rgba(255,59,48,.11); }
+html[data-theme="dark"] .light.green b { color: #30D158; } html[data-theme="dark"] .light.yellow b { color: #FFD60A; }
+html[data-theme="dark"] .light.orange b { color: #FF9F0A; } html[data-theme="dark"] .light.red b { color: #FF453A; }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .light.green b { color: #30D158; } html:not([data-theme="light"]) .light.yellow b { color: #FFD60A; }
+  html:not([data-theme="light"]) .light.orange b { color: #FF9F0A; } html:not([data-theme="light"]) .light.red b { color: #FF453A; }
+}
