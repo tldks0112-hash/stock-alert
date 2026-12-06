@@ -174,7 +174,7 @@ def exit_step(a, df, now, hold_days, run_days):
                 return {**base, "st": "stop", "lv": stop}, last, True
             if hi >= sell:
                 if half:
-                    return {**base, "st": "half", "lv": sell, "peak": max(hi, sell), "e": entry}, last, True
+                    return {**base, "st": "half", "lv": sell, "peak": max(hi, sell), "e": entry, "h": base["at"]}, last, True
                 return {**base, "st": "sell", "lv": sell}, last, True
         return None, last, False
     if st == "half":
