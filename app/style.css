@@ -1095,3 +1095,13 @@ html[data-theme="dark"] .light.orange b { color: #FF9F0A; } html[data-theme="dar
 .regtg button { flex: 1; border: 0; background: transparent; padding: 6px 0; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--mut); font-family: inherit; cursor: pointer; }
 .regtg button.on { background: var(--seg-on, var(--card)); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 .big-price + .light { margin: 4px 0 2px; }
+
+/* 2026-12-09 쓰기 쉽게 2: 타점 화면 바로 가기 · 위쪽 주문 버튼 */
+.jump { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.jump::-webkit-scrollbar { display: none; }
+.jump button { flex: none; border: 0; border-radius: 999px; padding: 7px 13px; background: var(--seg, rgba(118,118,128,.12)); color: var(--ink); font-family: inherit; font-size: 13.5px; font-weight: 600; line-height: 1.2; cursor: pointer; }
+.jump button:active { opacity: .6; }
+.page section[id^="s-"] { scroll-margin-top: 112px; }
+.qact { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 12px 0 4px; }
+.qact .btn { margin: 0; padding: 11px 14px; font-size: 15px; }
+.qact .btn.ghost { padding: 11px 18px; }

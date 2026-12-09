@@ -332,8 +332,8 @@
     if (px >= a.buy + 0.4 * G) return Object.assign(o, { k: 'orange', t: '추격 주의', d: '매도가 쪽으로 ' + Math.round((px - a.buy) / G * 100) + '% 왔어요 · 지금 사면 손익비가 나빠요' });
     return Object.assign(o, { k: 'yellow', t: '기다리기', d: '매수 기준가까지 ' + pct((a.buy / px - 1) * 100) + (touchOf(a) ? '' : ' · 내려오면 알려 드려요') });
   }
-  function lightRow(a) {                   // 목록 카드: 한 줄
-    var L = lightOf(a); if (!L) return '';
+  function lightRow(a) {                   // 목록 카드: 한 줄 (취소 · 매도 끝난 신호는 아래 배지로 충분해서 빼요)
+    var L = lightOf(a); if (!L || (L.k === 'end' && (cancelOf(a) || exitOf(a)))) return '';
     return '<div class="light ' + L.k + '"><i aria-hidden="true"></i><b>' + L.t + '</b><span>' + esc(L.d) + '</span></div>';
   }
   function lightBox(a) {                   // 타점 화면: 자세히
@@ -353,7 +353,7 @@
       (a.half ? (function () { var hd = !!ex && (ex.st === 'half' || ex.st === 'be' || ex.st === 'trail' || (ex.st === 'time' && !!ex.e)); return step(hd, '1차 매도', hd ? esc(tLabel(ex.h || ex.at)) : ''); })() : '') +
       step(!!ex && ex.st !== 'half', endLabel, ex && ex.st !== 'half' ? esc(tLabel(ex.at)) : '', endK);
     var now = exitBanner(a) || (cx ? '' : tc ? '<p class="info tbanner">🎯 <b>매수 기준가에 닿았어요</b> · ' + esc(tLabel(tc.at)) + (tc.px ? ' ' + money(m, tc.px) : '') + '. 사기 전에 지금 차트와 안전 점검을 한 번 더 보세요. 손절가는 꼭 지키세요.</p>' : '');
-    return '<section class="card flowcard"><div class="line"><h2>지금 상태 ' + tipBtn('flow') + '</h2></div>' + lightBox(a) + '<ol class="fsteps">' + steps + '</ol>' + now + '</section>';
+    return '<section class="card flowcard" id="s-now"><div class="line"><h2>지금 상태 ' + tipBtn('flow') + '</h2></div>' + lightBox(a) + '<ol class="fsteps">' + steps + '</ol>' + now + '</section>';
   }
   function touchOf(a) { return a && a.side === 'buy' && a.flags && typeof a.flags === 'object' && a.flags.touch && !a.flags.cancel ? a.flags.touch : null; }   // 매수 기준가 도착 (서버가 5분마다 확인)
   function protectOk(a, p) {
@@ -2426,7 +2426,7 @@
     groups.forEach(function (g) { var L = g[0].side === 'buy' ? lightOf(g[0]) : null; if (L) lc[L.k] = (lc[L.k] || 0) + 1; });
     if (S.lightF && !lc[S.lightF]) S.lightF = null;
     var shownG = S.lightF ? groups.filter(function (g) { var L = g[0].side === 'buy' ? lightOf(g[0]) : null; return L && L.k === S.lightF; }) : groups;
-    var lchips = Object.keys(lc).length ? '<div class="lchips" role="group" aria-label="신호등으로 골라 보기">' + LK.filter(function (q) { return lc[q[0]]; }).map(function (q) {
+    var lchips = (lc.green || lc.yellow || lc.orange || lc.red) ? '<div class="lchips" role="group" aria-label="신호등으로 골라 보기">' + LK.filter(function (q) { return lc[q[0]]; }).map(function (q) {
       return '<button class="lchip ' + q[0] + (S.lightF === q[0] ? ' on' : '') + '" data-act="lightf" data-v="' + q[0] + '" aria-pressed="' + (S.lightF === q[0]) + '"><i aria-hidden="true"></i>' + q[1] + ' <b>' + lc[q[0]] + '</b></button>';
     }).join('') + tipBtn('light') + '</div>' : '';
     var body = S.error ? '<p class="empty">' + esc(S.error) + '</p>'
@@ -2694,9 +2694,11 @@
     var m = a.market, buy = a.side === 'buy', out = [], cx = cancelOf(a);
     var tcx = touchOf(a);
     if (cx) out.push('<p class="warn cbanner"><b>매수 신호가 취소됐어요</b> · ' + esc(tLabel(cx.at)) + ' 돌파했던 가격 아래로 다시 내려왔어요 (가짜 돌파 가능성). 아직 안 샀다면 사지 마세요. 이미 샀다면 손절가를 꼭 지키세요.</p>');
-    out.push('<section class="card"><div class="name" style="font-size:13px;font-weight:400;color:var(--mut)"><span class="side ' + (buy ? 'buy">매수' : 'sell">매도') + '</span>' + esc(where(a)) + '</div>' +
-      (extTag(a) ? '<p class="info" style="margin:0 0 8px">' + extTag(a) + ' 알림이에요 ' + tipBtn('ext') + '</p>' : '') + '<h1 style="margin:0;font-size:22px">' + esc(a.name) + '</h1><div class="big-price"><strong>' + money(m, a.price) + '</strong><span class="small">알림 때 가격</span></div>' + (buy ? lightRow(a) : '') + chartBox(a, ((S.feed && S.feed.alerts) || []).filter(function (x) { return akey(x) === akey(a); })) +
-      (m === 'kr' ? nightLine(krCode(a.yt)) : '') + (m === 'kr' ? '<p class="info" style="margin-top:12px">차트는 네이버 금융 시세로 실시간에 가깝게 보여 주고, 분 차트에는 넥스트레이드 애프터마켓(15:40~20:00)까지 들어가요. 주문 전에는 증권사 앱에서 현재가를 꼭 확인해 주세요.</p>' : '') + '</section>');
+    var Ba = BROKERS[m === 'crypto' ? broker().coin : broker().stock];
+    var qact = '<div class="qact"><button class="btn" data-act="aorder" data-v="' + esc(a.id) + '">' + esc(Ba.name) + '에서 주문</button><button class="btn ghost" data-act="ashare" data-v="' + esc(a.id) + '">공유</button></div>';
+    out.push('<section class="card" id="s-chart"><div class="name" style="font-size:13px;font-weight:400;color:var(--mut)"><span class="side ' + (buy ? 'buy">매수' : 'sell">매도') + '</span>' + esc(where(a)) + '</div>' +
+      (extTag(a) ? '<p class="info" style="margin:0 0 8px">' + extTag(a) + ' 알림이에요 ' + tipBtn('ext') + '</p>' : '') + '<h1 style="margin:0;font-size:22px">' + esc(a.name) + '</h1><div class="big-price"><strong>' + money(m, a.price) + '</strong><span class="small">알림 때 가격</span></div>' + (buy ? lightRow(a) : '') + qact + chartBox(a, ((S.feed && S.feed.alerts) || []).filter(function (x) { return akey(x) === akey(a); })) +
+      (m === 'kr' ? nightLine(krCode(a.yt)) : '') + (m === 'kr' ? '<p class="small" style="margin:10px 0 0">주문 전에는 증권사 앱에서 현재가를 꼭 확인해 주세요.</p>' : '') + '</section>');
     if (buy) out.push(flowSteps(a));
     var same = ((S.feed && S.feed.alerts) || []).filter(function (x) { return akey(x) === akey(a); })
       .sort(function (x, y) { return String(y.created_at).localeCompare(String(x.created_at)); });
@@ -2710,19 +2712,19 @@
       var steps = a.half
         ? ['<b>' + money(m, a.sell) + '</b>에서 절반을 팔아요', '남은 절반은 손절가를 <b>산 가격</b>으로 올려요', '오른 뒤 고점에서 <b>' + money(m, a.trail) + '</b> 빠지면 나머지를 팔아요']
         : ['<b>' + money(m, a.sell) + '</b>에서 팔아요', '<b>' + money(m, a.stop) + '</b>에 닿으면 손절해요'];
-      out.push('<section class="card"><h2>매매 계획</h2><div class="boxes"><div class="box r"><span>매수 기준가 · ' + (tcx ? '도착 ' + esc(tLabel(tcx.at)) : gap > 1 ? gap.toFixed(1) + '% 위, 대기' : '지금 가능') + '</span><strong>' + money(m, a.buy) + '</strong><em>' + esc(a.qty || '') + '</em></div>' +
+      out.push('<section class="card" id="s-plan"><h2>매매 계획</h2><div class="boxes"><div class="box r"><span>매수 기준가 · ' + (tcx ? '도착 ' + esc(tLabel(tcx.at)) : gap > 1 ? gap.toFixed(1) + '% 위, 대기' : '지금 가능') + '</span><strong>' + money(m, a.buy) + '</strong><em>' + esc(a.qty || '') + '</em></div>' +
         '<div class="box b"><span>손절가</span><strong>' + money(m, a.stop) + '</strong><em>' + (a.loss ? '닿으면 손실 -' + money(m, a.loss) : '') + '</em></div></div>' +
         '<ol class="steps">' + steps.map(function (s, i) { return '<li><i>' + (i + 1) + '</i><span>' + s + '</span></li>'; }).join('') + '</ol>' +
         (weakMk(m) ? weakNote(m) : '') + '</section>');
       var miss = a.misses || [], passN = (a.total || 0) - miss.filter(function (x) { return x !== '🟢연속손실'; }).length;
       var hist = a.hist ? '<p class="info">과거 ' + (a.hist.src === '시장' ? '같은 시장 알림 전체' : '이 종목 알림') + '대로 샀다면 <b>' + a.hist.n + '번 · 승률 ' + Math.round(a.hist.win) + '% · 평균 ' + (a.hist.avg > 0 ? '+' : '') + Number(a.hist.avg).toFixed(1) + '%</b></p>' : '';
-      out.push('<section class="card"><div class="line"><h2>안전 점검 ' + tipBtn('grade') + '</h2>' + chip(a) + '</div><ul class="checks">' +
+      out.push('<section class="card" id="s-check"><div class="line"><h2>안전 점검 ' + tipBtn('grade') + '</h2>' + chip(a) + '</div><ul class="checks">' +
         miss.map(function (x) { return '<li>' + ICON.no + esc(MISS[x] || x) + '</li>'; }).join('') +
         (passN > 0 ? '<li>' + ICON.ok + (miss.length ? '나머지 ' + passN + '개 통과' : passN + '개 모두 통과') + '</li>' : '') + '</ul>' + hist +
         '<div class="line"><span>신호 강도 ' + tipBtn('score') + '</span><b>' + a.score * 10 + '% (' + a.score + '개)</b></div></section>');
       out.push(xSection(a));
     } else {
-      out.push('<section class="card"><h2>보유 중이라면</h2><ol class="steps">' +
+      out.push('<section class="card" id="s-plan"><h2>보유 중이라면</h2><ol class="steps">' +
         (a.rebound ? '<li><i>1</i><span>지금 팔거나, <b>' + money(m, a.rebound) + '</b>까지 반등하면 팔아요</span></li>' : '<li><i>1</i><span>가까운 반등 자리가 없어요. 보유 중이라면 <b>지금 매도</b>를 참고하세요</span></li>') +
         '<li><i>2</i><span>다시 살 때는 🔴 매수 알림이 올 때만 사요</span></li></ol><div class="line"><span>신호 강도 <small class="small">지표 10가지 중 맞은 비율</small></span><b>' + a.score * 10 + '% (' + a.score + '개)</b></div></section>');
     }
@@ -2730,14 +2732,17 @@
       loadNews(a.yt);
       var an_ = (S.anews || {})[a.yt], nl = an_ && an_.items ? newsList(an_.items, 6) : '';
       var ai = issueFresh(an_ && an_.issues);
-      if (ai) out.push('<section class="card"><h2>오늘의 이슈 <small class="small">지난 24시간 · 호재·악재는 참고 표시</small></h2>' + issueList(ai, 4) + '</section>');
-      if (nl) out.push('<section class="card"><h2>관련 뉴스</h2><p class="small" style="margin:0 0 4px">' + newsSrc(an_.items) + '에서 찾은 최근 기사 제목이에요. 누르면 기사로 가요.</p>' + nl + '</section>');
+      if (ai) out.push('<section class="card" id="s-news"><h2>오늘의 이슈 <small class="small">지난 24시간 · 호재·악재는 참고 표시</small></h2>' + issueList(ai, 4) + '</section>');
+      if (nl) out.push('<section class="card"' + (ai ? '' : ' id="s-news"') + '><h2>관련 뉴스</h2><p class="small" style="margin:0 0 4px">' + newsSrc(an_.items) + '에서 찾은 최근 기사 제목이에요. 누르면 기사로 가요.</p>' + nl + '</section>');
     }
     out.push(holdBox(a));
-    var Ba = BROKERS[m === 'crypto' ? broker().coin : broker().stock];
     out.push('<div class="two"><button class="btn" data-act="aorder" data-v="' + esc(a.id) + '">' + esc(Ba.name) + '에서 주문</button><button class="btn ghost" data-act="ashare" data-v="' + esc(a.id) + '">공유하기</button></div>' +
       '<p class="foot-note">투자 참고용 정보이며 투자자문·매매 권유가 아니에요. 개별 상담과 자금 운용은 하지 않아요. 원금 손실이 생길 수 있고, 과거 성적은 미래 수익을 보장하지 않아요.</p>');
-    return head + '<main class="page">' + out.join('') + '</main>' + menu('home');
+    var body = out.join(''), JT = [['s-chart', '차트'], ['s-now', '지금 상태'], ['s-plan', buy ? '매매 계획' : '보유 중이라면'], ['s-check', '안전 점검'], ['s-news', '뉴스']];
+    var jump = '<nav class="jump" aria-label="이 화면 바로 가기">' + JT.filter(function (q) { return body.indexOf('id="' + q[0] + '"') >= 0; }).map(function (q) {
+      return '<button data-act="jump" data-v="' + q[0] + '">' + q[1] + '</button>'; }).join('') + '</nav>';
+    head = top('<span class="navback"><a class="icon-btn" href="#/" aria-label="뒤로">' + ICON.back + '</a><span class="ntitle">' + (buy ? '매수 타점' : '매도 타점') + '</span></span>', '', jump);
+    return head + '<main class="page">' + body + '</main>' + menu('home');
   }
   function simSection(mk) {
     var rows = [['새 알림' + (mk.new ? ' ' + mk.new.n + '번' : ''), mk.new ? mk.new.total : null], ['예전 알림', mk.old ? mk.old.total : null]];
@@ -3423,6 +3428,7 @@
     quiet: function () { var p = prefs(); p.quiet = !p.quiet; savePrefs(p); },
     sellAll: function () { var p = prefs(); p.sellAll = !p.sellAll; savePrefs(p); },
     touch: function () { var p = prefs(); p.touch = p.touch === false; savePrefs(p); toast(p.touch ? '매수가 도착 알림을 받아요' : '매수가 도착 알림을 껐어요'); },
+    jump: function (el) { var t = document.getElementById(el.dataset.v); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
     krreg: function (el) { store.set('tn_kr_reg', el.dataset.v === '1'); render(); },
     lightf: function (el) { var v = el.dataset.v || null; S.lightF = S.lightF === v ? null : v; render(); },
     exit: function () { var p = prefs(); p.exit = p.exit === false; savePrefs(p); toast(p.exit ? '매도가 · 손절가 도착 알림을 받아요' : '매도가 · 손절가 도착 알림을 껐어요'); },
