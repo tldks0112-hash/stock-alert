@@ -2482,7 +2482,7 @@
   //   시·일·월 차트도 5분마다 네이버 값으로 바꿔요
   var LTF = ['m', 'h', 'd', 'mo'];
   function krCode(yt) { var x = /^([0-9A-Z]{6})\.K[SQ]$/.exec(yt || ''); return x ? x[1] : null; }
-  function liveOf(a) { var L = a && (a.market === 'crypto' || a.market === 'kr') && (S.live || {})[a.yt]; return L && !L.off && LTF.some(function (k) { return L[k] && L[k].length > 1; }) ? L : null; }
+  function liveOf(a) { var L = a && (a.market === 'crypto' || a.market === 'kr' || a.market === 'us') && (S.live || {})[a.yt]; return L && !L.off && LTF.some(function (k) { return L[k] && L[k].length > 1; }) ? L : null; }
   function liveMerge(D, L) {             // 서버 차트에 실시간 값을 덮어써요 (지지·저항선은 서버 값 그대로)
     if (!L) return D;
     var o = Object.assign({}, D || {});
@@ -2490,8 +2490,9 @@
     return o;
   }
   function liveSrc(L) {                  // '실시간 네이버 시세(애프터마켓)' 같은 차트 아래 글자
-    var nv = L.src === 'naver', ss = nv ? ({ pre: '프리마켓', after: '애프터마켓' })[L.sess] || (L.closed ? '장 마감' : '') : '';
-    return '<b class="livetag">실시간</b> ' + (nv ? '네이버' : '업비트') + ' 시세' + (ss ? '(' + ss + ')' : '') + ' · ';
+    var nv = L.src === 'naver', nq = L.src === 'nasdaq';
+    var ss = nv ? ({ pre: '프리마켓', after: '애프터마켓' })[L.sess] || (L.closed ? '장 마감' : '') : nq ? '데이마켓' : '';
+    return '<b class="livetag">실시간</b> ' + (nv ? '네이버' : nq ? '나스닥' : '업비트') + ' 시세' + (ss ? '(' + ss + ')' : '') + ' · ';
   }
   function kstHm(sec) { var k = new Date(sec * 1000 + 9 * 36e5); return k.getUTCHours() * 100 + k.getUTCMinutes(); }
   function offHours(m, tf, P, X, T, H, B) {   // 국장 분 차트에서 정규장 밖(프리·애프터마켓) 칸을 옅게 칠해요
@@ -2542,10 +2543,24 @@
       .catch(function () { L.fail = (L.fail || 0) + 1; if (L.fail >= 3) L.off = true; })
       .then(function () { L.busy = false; L.at = Date.now(); if (route().p === 'alert' || route().p === 'night' || holdOpenYt() === a.yt) chartRender(); });
   }
+  // 미장 데이마켓(나스닥 23시간 거래의 야간 세션 · 한국 낮): 야후 시세가 없어서 나스닥 사이트 1분 시세를 우리 서버(us-live)를 거쳐 받아요
+  function usNightNow() { var u = us23() && usSession(new Date()); return !!(u && u.k === 'day'); }
+  function liveUs(a, L) {
+    var now = Date.now();
+    if (!usNightNow()) { if (L.src === 'nasdaq') { L.m = null; L.src = ''; } return; }
+    if (!LIVE || L.busy || L.off || now - (L.at || 0) < 15000) return;
+    L.busy = true;
+    fetch(CFG.supabaseUrl.replace(/\/$/, '') + '/functions/v1/us-live?t=' + encodeURIComponent(a.yt), { headers: { apikey: CFG.supabaseKey }, cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('us-live ' + r.status); return r.json(); })
+      .then(function (j) { if (j && Array.isArray(j.m) && j.m.length > 1) { L.m = j.m; L.src = 'nasdaq'; L.sess = 'night'; L.ok = Date.now(); } L.closed = !(j && j.open); L.fail = 0; })
+      .catch(function () { L.fail = (L.fail || 0) + 1; if (L.fail >= 3) L.off = true; })
+      .then(function () { L.busy = false; L.at = Date.now(); if (route().p === 'alert' || holdOpenYt() === a.yt) chartRender(); });
+  }
   function liveChart(a) {
     if (!a || document.visibilityState === 'hidden') return;
     S.live = S.live || {};
     if (a.market === 'kr') return liveKr(a, S.live[a.yt] || (S.live[a.yt] = {}));
+    if (a.market === 'us') return liveUs(a, S.live[a.yt] || (S.live[a.yt] = {}));
     var mk = a.market === 'crypto' && upbitMkt(a.yt);
     if (!mk) return;
     var L = S.live[a.yt] || (S.live[a.yt] = {}), now = Date.now();
@@ -2617,7 +2632,7 @@
       offHours(m, tf, P, X, T, H, B) + SL.svg + lines + '<path class="carea" d="' + area + '" fill="url(#cg)"/><path class="cline ' + cls + '" d="' + line + '"/>' + marks + '<g class="cx">' + xl + '</g>' +
       '<line class="cscrub" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" style="display:none"/></svg><div class="ctip" style="display:none"></div></div>' +
       (SL.edge.top.length || SL.edge.bot.length ? '<p class="small srout">' + (SL.edge.top.length ? '↑ 화면 위 ' + esc(SL.edge.top.join(' · ')) : '') + (SL.edge.top.length && SL.edge.bot.length ? ' · ' : '') + (SL.edge.bot.length ? '↓ 화면 아래 ' + esc(SL.edge.bot.join(' · ')) : '') + '</p>' : '') +
-      tabs + regToggle(m, tf, P0) + legend + srLegend(SR, m) + srProb(SR, m) + '<p class="small cnote">' + (liveTf ? liveSrc(LVd) : C && C.updated ? hm(C.updated) + ' 기준 · ' : '') + '점: 이 종목 알림이 온 곳 · 점선: 지지선·저항선(지금 기준)' + offNote(m, tf, P) + (m === 'kr' && !liveTf ? ' · 국장 시·일 차트는 15~20분 늦어요' : m === 'us' ? ' · 5분마다 새로 받아요' : '') + '</p>';
+      tabs + regToggle(m, tf, P0) + legend + srLegend(SR, m) + srProb(SR, m) + '<p class="small cnote">' + (liveTf ? liveSrc(LVd) : C && C.updated ? hm(C.updated) + ' 기준 · ' : '') + '점: 이 종목 알림이 온 곳 · 점선: 지지선·저항선(지금 기준)' + offNote(m, tf, P) + (m === 'kr' && !liveTf ? ' · 국장 시·일 차트는 15~20분 늦어요' : m === 'us' && !liveTf ? ' · 5분마다 새로 받아요' : '') + '</p>';
   }
   function holdOpen() {                  // 보유 화면에서 '종목 분석'을 펼친 종목 (수정 중이면 다시 그리지 않음)
     if (route().p !== 'hold' || !S.hopen || S.hedit) return null;
@@ -3022,7 +3037,7 @@
       sec('장 시간 (한국 시간)', li(['국장 정규장: 평일 09:00 ~ 15:30', '국장 넥스트레이드: 프리마켓 08:00 ~ 08:50 · 애프터마켓 15:40 ~ 20:00 · 국장 차트의 분 화면에 함께 보여요 (옅은 칸)',
         '미장 나스닥 데이마켓(23시간 거래): 2026년 12월 7일(월)부터 평일 11:00 ~ 18:00 · 서머타임 10:00 ~ 17:00 · 나스닥이 직접 여는 야간 세션(뉴욕 21:00 ~ 04:00)이에요. 바로 앞 1시간(10:00 ~ 11:00 · 서머타임 09:00 ~ 10:00)은 쉬는 시간이에요. 증권사마다 주문 받는 시간이 다를 수 있어요', '미장 프리마켓: 18:00 ~ 23:30 · 서머타임 17:00 ~ 22:30',
         '미장 정규장: 23:30 ~ 다음 날 06:00 · 서머타임 22:30 ~ 05:00', '미장 애프터마켓: 06:00 ~ 10:00 · 서머타임 05:00 ~ 09:00 · 증권사마다 끝나는 시간이 달라요', '코인: 24시간',
-        '미장 타점 알림은 프리마켓 · 정규장 · 애프터마켓 모두 확인해요. 시간외 알림에는 <b>프리마켓</b> · <b>애프터마켓</b> 표시가 붙고, 거래가 적어 가격이 크게 튈 수 있으니 지정가로 주문하세요. 데이마켓(나스닥 23시간 거래 포함)은 아직 타점 알림이 없어요. 거래가 쌓이고 받을 수 있는 시세 자료가 확인되면 더해 드릴게요.',
+        '미장 타점 알림은 프리마켓 · 정규장 · 애프터마켓 모두 확인해요. 시간외 알림에는 <b>프리마켓</b> · <b>애프터마켓</b> 표시가 붙고, 거래가 적어 가격이 크게 튈 수 있으니 지정가로 주문하세요. 데이마켓(나스닥 23시간 거래)에는 새 타점 알림은 아직 없어요. 대신 이미 받은 알림의 매수가·매도가·손절가 도착 알림과 가격 알림은 데이마켓에도 오고, 차트는 나스닥 실시간 시세로 보여 줘요.',
         '휴장일과 미장 조기 마감은 첫 화면 장 시간에 반영돼요. 국장 2027년 휴장일은 거래소 공식 발표 전이라 공휴일 기준이에요.'])) +
       sec('꼭 지켜 주세요', li(['손절가는 꼭 지켜요. 버티다 손실이 커지는 경우가 가장 많아요.', '빌린 돈이나 당장 필요한 돈으로 하지 않아요.', '알림은 참고 정보예요. 투자 판단과 책임은 본인에게 있어요.'])) +
       '</main>' + menu('');
