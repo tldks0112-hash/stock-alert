@@ -71,14 +71,25 @@ def us_ext_open(rt, now):
     return 240 <= m < (1020 if s[1] < 960 else 1200)
 
 
+def us_night(rt, now):
+    """나스닥 23시간 거래의 야간 세션(한국 낮 = 데이마켓)인가 — nasdaq_us.py가 없으면 False"""
+    try:
+        import nasdaq_us
+        return nasdaq_us.night_open(rt, now)
+    except Exception:
+        return False
+
+
 def us_name(rt, now):
+    if us_night(rt, now):
+        return "데이마켓"
     t = now.astimezone(rt.TZ["us"])
     m = t.hour * 60 + t.minute
     return "프리마켓" if m < 570 else "애프터마켓" if m >= 960 or rt.session("us", now)[1] <= m else ""
 
 
 def watching(rt, market, now):
-    return us_ext_open(rt, now) if market == "us" else rt.is_open(market, now)
+    return (us_ext_open(rt, now) or us_night(rt, now)) if market == "us" else rt.is_open(market, now)
 
 
 def live_data(rt, rows, now):
@@ -96,6 +107,15 @@ def live_data(rt, rows, now):
             pass
     if us:                                   # 미장은 프리·애프터마켓 가격까지
         data.update(rt.fetch_many(us, "2d", "5m", prepost=True))
+        if us_night(rt, now):                # 데이마켓(나스닥 야간 세션)은 야후에 없어서 나스닥 사이트 시세를 덧붙여요
+            try:
+                import nasdaq_us
+                night = nasdaq_us.fetch(rt, us, now)
+                for t, df in night.items():
+                    data[t] = nasdaq_us.merge(data.get(t), df)
+                live_data.night = len(night)
+            except Exception:
+                live_data.night = -1
     return data
 
 

@@ -1,7 +1,7 @@
 # 매수가 도착 알림 (2026-12-06 추가) + 매도가·손절가 도착 알림 (2026-12-06 저녁 추가)
 # 매수 알림이 온 뒤 가격이 실제로 '매수 기준가'까지 내려오면 한 번 더 알려 줘요. 알림 때 바로 못 샀거나
 # 기준가까지 기다리던 사람이 그 자리를 놓치지 않게 하려는 기능이에요.
-#   - 5분마다 엔진 끝에 돌고, 장이 열린 시장만 봐요 (국장 네이버 실시간 · 미장 프리·애프터마켓 포함 · 코인 24시간)
+#   - 5분마다 엔진 끝에 돌고, 장이 열린 시장만 봐요 (국장 네이버 실시간 · 미장 프리·애프터마켓 · 데이마켓(나스닥 야간 세션) 포함 · 코인 24시간)
 #   - 알림 때 가격이 매수 기준가보다 위였던 알림만 (이미 그 자리였던 알림은 빼요)
 #   - 모의 투자와 같은 기준: 알림 뒤 1시간봉 16개 안에 닿을 때만. 손절가 아래로 이미 내려갔거나 취소된 신호는 안 보내요
 #   - 알림 하나에 한 번만 (서버에 '도착' 표시를 먼저 남기고, 처음 남긴 경우에만 보내요)
@@ -255,7 +255,10 @@ def run(rt, book, now):
             yts.append(a["yt"])
     yts = set(yts[:MAX_TICKERS])
     live = [a for a in live_w + live_h if a["yt"] in yts]
+    pw.live_data.night = None
     data = pw.live_data(rt, live, now) if live else {}
+    nn = getattr(pw.live_data, "night", None)            # 데이마켓(나스닥 야간 세션) 시세를 몇 종목 받았나 (개수만)
+    nnote = "" if nn is None else f" · 데이마켓 시세 {nn}종목" if nn >= 0 else " · 데이마켓 시세 못 받음"
     tk = book["flags"].get("tk") or {}
     ctx = {"subs": {}, "token": None, "pushed": 0, "kakao": 0}
 
@@ -328,5 +331,5 @@ def run(rt, book, now):
     if xfired:
         parts.append(f"매도가·손절가 도착 {xfired}건")
     if parts:
-        return f" · {' · '.join(parts)} (푸시 {ctx['pushed']}건 · 카톡 {ctx['kakao']}건)"
-    return f" · 도착 알림 대기 {len(wait)}개 · 보유 {len(hold)}개"
+        return f" · {' · '.join(parts)} (푸시 {ctx['pushed']}건 · 카톡 {ctx['kakao']}건)" + nnote
+    return f" · 도착 알림 대기 {len(wait)}개 · 보유 {len(hold)}개" + nnote
