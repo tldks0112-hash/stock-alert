@@ -342,6 +342,43 @@
     return '<div class="lightbox ' + L.k + '"><div class="lt"><i aria-hidden="true"></i><b>지금 ' + L.t + '</b>' + tipBtn('light') + '<small>' + esc(basis) + '</small></div>' +
       '<p>' + esc(L.d) + (L.rr ? '<br><span class="small">' + esc(L.rr) + '</span>' : '') + '</p></div>';
   }
+  // 일·시·분 추세 정렬: 차트 값(국장 네이버 · 미장 데이마켓 나스닥 실시간 포함)으로 각 시간대 흐름이 오르는지 내리는지
+  function trendDir(P, k) {
+    if (!P || P.length < k + 6) return null;
+    var n = P.length, avg = function (end) { var t = 0; for (var i = end - k; i < end; i++) t += P[i][1]; return t / k; };
+    var now = P[n - 1][1], a1 = avg(n), a0 = avg(n - 5);
+    return now > a1 && a1 >= a0 ? 'up' : now < a1 && a1 <= a0 ? 'down' : 'flat';
+  }
+  function trendAlign(a) {
+    var C = a.yt ? (S.charts || {})[a.yt] : null, D = liveMerge(C && C.data, liveOf(a));
+    if (!D) return null;
+    var r = [['d', '일', trendDir(D.d, 20)], ['h', '시간', trendDir(D.h, 20)], ['m', '분', trendDir(D.m, 30)]].filter(function (x) { return x[2]; });
+    if (r.length < 2) return null;
+    var want = a.side === 'buy' ? 'up' : 'down', ok = r.filter(function (x) { return x[2] === want; }).length;
+    return { r: r, ok: ok, n: r.length, want: want };
+  }
+  function trendRow(a) {
+    var T = trendAlign(a); if (!T) return '';
+    var AR = { up: '↗ 오름', down: '↘ 내림', flat: '→ 옆걸음' };
+    var full = T.ok === T.n, k = full ? 'ok' : T.ok === 0 ? 'bad' : '';
+    var head = full ? (T.n === 3 ? '3단 정렬' : '모두 같은 방향') : T.ok + '/' + T.n + ' 맞음';
+    var tip = a.side === 'buy' ? (full ? '세 흐름이 모두 오름이라 매수 쪽으로 힘이 모여 있어요' : T.ok === 0 ? '흐름이 모두 매수와 반대예요. 서두르지 마세요' : '흐름이 엇갈려요. 작은 시간대가 돌아설 때까지 기다리는 것도 방법이에요')
+      : (full ? '세 흐름이 모두 내림이라 매도 쪽 신호가 강해요' : '흐름이 엇갈려요. 반등 매도가를 같이 보세요');
+    return '<div class="talign ' + k + '"><div class="tah"><b>추세 정렬 · ' + head + '</b>' + tipBtn('talign') + '</div><div class="tar">' +
+      T.r.map(function (x) { return '<span class="' + x[2].charAt(0) + (x[2] === T.want ? ' hit' : '') + '"><small>' + x[1] + (x[2] === T.want ? ' ✓' : '') + '</small>' + AR[x[2]] + '</span>'; }).join('') +
+      '</div><p class="small">' + tip + '</p></div>';
+  }
+  // 베타 의견: 새 기능마다 👍/👎 + 한 줄 (의견함으로 보내요 · 휴대폰에 한 번 보냈다고 기억)
+  function rated() { var r = store.get('tn_rate', {}); return r && typeof r === 'object' ? r : {}; }
+  function rateBox(feat, label) {
+    if (!LIVE && !S.demoRate) return '';
+    var r = rated();
+    if (r[feat]) return S.rateDone === feat ? '<p class="rate done small">의견 고마워요! 더 좋게 다듬을게요 🙏</p>' : '';
+    var o = S.rateOpen && S.rateOpen.feat === feat ? S.rateOpen : null;
+    if (o) return '<form class="rate open" data-form="rate" data-feat="' + feat + '" data-label="' + esc(label) + '" data-kind="' + o.kind + '"><p class="small">' + (o.kind === '좋아요' ? '👍 ' : '👎 ') + esc(label) + ' · 한 줄 남겨 주시면 더 도움이 돼요 (안 적어도 돼요)</p>' +
+      '<div class="raterow"><input name="body" maxlength="200" placeholder="예: 색이 헷갈려요 / 알림이 너무 늦어요" aria-label="한 줄 의견"><button class="btn" type="submit"' + (S.busy ? ' disabled' : '') + '>보내기</button></div></form>';
+    return '<div class="rate"><span>' + esc(label) + ', 도움이 되나요?</span><button data-act="rate" data-v="' + feat + '|좋아요" aria-label="좋아요">👍</button><button data-act="rate" data-v="' + feat + '|불편해요" aria-label="아쉬워요">👎</button></div>';
+  }
   function flowSteps(a) {                 // 타점 화면 맨 위: 이 신호가 지금 어느 단계인지
     if (a.side !== 'buy') return '';
     var tc = touchOf(a), ex = exitOf(a), cx = cancelOf(a), m = a.market;
@@ -353,7 +390,7 @@
       (a.half ? (function () { var hd = !!ex && (ex.st === 'half' || ex.st === 'be' || ex.st === 'trail' || (ex.st === 'time' && !!ex.e)); return step(hd, '1차 매도', hd ? esc(tLabel(ex.h || ex.at)) : ''); })() : '') +
       step(!!ex && ex.st !== 'half', endLabel, ex && ex.st !== 'half' ? esc(tLabel(ex.at)) : '', endK);
     var now = exitBanner(a) || (cx ? '' : tc ? '<p class="info tbanner">🎯 <b>매수 기준가에 닿았어요</b> · ' + esc(tLabel(tc.at)) + (tc.px ? ' ' + money(m, tc.px) : '') + '. 사기 전에 지금 차트와 안전 점검을 한 번 더 보세요. 손절가는 꼭 지키세요.</p>' : '');
-    return '<section class="card flowcard" id="s-now"><div class="line"><h2>지금 상태 ' + tipBtn('flow') + '</h2></div>' + lightBox(a) + '<ol class="fsteps">' + steps + '</ol>' + now + '</section>';
+    return '<section class="card flowcard" id="s-now"><div class="line"><h2>지금 상태 ' + tipBtn('flow') + '</h2></div>' + lightBox(a) + trendRow(a) + '<ol class="fsteps">' + steps + '</ol>' + now + rateBox('flow', '지금 상태 · 신호등') + '</section>';
   }
   function touchOf(a) { return a && a.side === 'buy' && a.flags && typeof a.flags === 'object' && a.flags.touch && !a.flags.cancel ? a.flags.touch : null; }   // 매수 기준가 도착 (서버가 5분마다 확인)
   function protectOk(a, p) {
@@ -1819,6 +1856,26 @@
   function usName(x) { var h = holds().filter(function (q) { return q.market === 'us' && q.yt && q.yt.replace(/[^A-Z0-9]/gi, '').toUpperCase() === x.c; })[0]; return x.n === x.c && h ? h.name : x.n; }
   function ymdLabel(s) { return s ? (+String(s).slice(4, 6)) + '/' + (+String(s).slice(6, 8)) : ''; }
   function secHm(t) { return hm(new Date(t * 1000).toISOString()); }
+  // 데이마켓(한국 낮) 동안 24시간 시세 미장 목록에 나스닥 실제 체결가를 겹쳐요 (us-live 목록 모드 · 30초마다)
+  function loadUsQ(syms) {
+    if (!LIVE || !window.fetch || !usNightNow() || document.visibilityState === 'hidden') return null;
+    var U = S.usq || (S.usq = { q: {} }), list = (syms || []).filter(function (c) { return /^[A-Z.]{1,8}$/.test(c); }).slice(0, 20);
+    var miss = list.some(function (c) { return !U.q[c]; });
+    var age = Date.now() - (U.at || 0);
+    if (list.length && !U.busy && !U.off && (age > 30000 || (miss && age > 5000))) {
+      U.busy = true;
+      fetch(CFG.supabaseUrl.replace(/\/$/, '') + '/functions/v1/us-live?l=' + encodeURIComponent(list.join(',')), { headers: { apikey: CFG.supabaseKey }, cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('us-live ' + r.status); return r.json(); })
+        .then(function (j) { var n = 0; Object.keys((j && j.q) || {}).forEach(function (k) { var q = j.q[k]; if (q && q.p > 0) { U.q[k] = q; n++; } }); U.fail = 0; if (n) U.ok = Date.now(); })
+        .catch(function () { U.fail = (U.fail || 0) + 1; if (U.fail >= 4) U.off = true; })
+        .then(function () { U.busy = false; U.at = Date.now(); nightRerender(true); });
+    }
+    return U.q;
+  }
+  function usQ(c) {                       // 20분 안에 체결된 데이마켓 가격만
+    var q = usNightNow() && S.usq && S.usq.q[c];
+    return q && q.p > 0 && (!q.t || Date.now() / 1000 - q.t < 1200) ? q : null;
+  }
   function nightItem(c) { var d = S.night && S.night.data; return d && d.items ? d.items.filter(function (x) { return x.c === c; })[0] : null; }
   function nightLine(c, avg) {            // 종목·보유 화면: 국장이 닫혀 있을 때만 '밤 시세' 한 줄 (바이낸스에 있는 종목만)
     if (!c || NIGHT_CODES.indexOf(c) < 0 || krxOpen()) return '';
@@ -1831,7 +1888,7 @@
   }
   function nightNote(mk) {
     return '<p class="foot-note">바이낸스 무기한 선물은 실제 주식이 아니라 주가를 따라 움직이는 파생상품이에요. 이 앱은 가격만 보여 주고 거래·주문 기능은 없어요. ' +
-      (mk === 'us' ? '미장은 달러 가격 그대로이고, 실제 프리·애프터마켓 가격과 조금 다를 수 있어요. ' : '국장 원화 가격은 \'국장 종가 × 장 마감 뒤 선물 가격 변화율\'로 어림한 값이라 환율 변동이 빠져 있고, 다음 날 시초가와 다를 수 있어요. ') +
+      (mk === 'us' ? '미장은 달러 가격 그대로이고, 실제 프리·애프터마켓 가격과 조금 다를 수 있어요. ' + (us23() ? '데이마켓 시간(한국 낮)의 \'나스닥 실제\' 가격은 나스닥 공식 사이트의 체결가를 우리 서버가 30초마다 받아 온 값이라 몇십 초 늦을 수 있어요. ' : '') : '국장 원화 가격은 \'국장 종가 × 장 마감 뒤 선물 가격 변화율\'로 어림한 값이라 환율 변동이 빠져 있고, 다음 날 시초가와 다를 수 있어요. ') +
       '바이낸스에 있는 종목만 볼 수 있어요. 투자 참고용이에요.</p>';
   }
   function nightBack(href, title) {
@@ -1864,11 +1921,21 @@
     } else if (tab === 'us') {
       loadNight('@us');
       var M = (S.nightX || {})['@us'] || {}, du = M.data, uo = !!(du && du.open);
+      var dm = usNightNow();
+      if (dm && du) loadUsQ(du.items.map(function (x) { return x.c; }));
+      var nqN = dm && du ? du.items.filter(function (x) { return usQ(x.c); }).length : 0;
       intro = uo ? '지금은 미국 정규장이에요. 아래는 바이낸스 선물로 본 어제 종가 뒤 흐름이에요.'
+        : dm ? '🌙 지금은 <b>나스닥 데이마켓</b> 시간(한국 낮)이에요. 가격과 등락은 <b>나스닥 실제 체결가</b>(어제 정규장 종가 대비)이고, 작은 선 그래프는 바이낸스 선물로 본 흐름이에요.'
         : '미국 정규장이 닫힌 동안(프리·애프터마켓·주말)에도 바이낸스에서 24시간 거래되는 <b>미국 주식 무기한 선물</b> 가격이에요. 정규장 마감(뉴욕 16:00) 뒤 얼마나 움직였는지 보여 줘요.';
-      if (us23()) intro += ' 12월 7일(월)부터는 나스닥도 평일 한국 시간 11:00~18:00(서머타임 10:00~17:00)에 직접 거래돼요. 실제 주식 가격은 증권사 앱에서 확인하세요.';
-      head = (uo ? '어제 종가 대비' : '정규장 마감 뒤 움직임') + '</h2><span class="small">' + (du ? hm(new Date(du.at).toISOString()) + ' 기준 · 20초마다' : '');
-      rows = !du ? (M.err ? fail : loading) : du.items.map(function (x) { return nrow('#/night/us-' + x.c, usName(x), '마감 때 ' + money('us', x.close) + ' · ' + ymdLabel(x.day), x.sp, x.est, x.chg, 'us'); }).join('');
+      if (us23() && !dm) intro += ' 평일 한국 시간 11:00~18:00(서머타임 10:00~17:00)에는 나스닥 데이마켓 실제 가격으로 바꿔 보여 드려요.';
+      head = (uo ? '어제 종가 대비' : nqN ? '어제 정규장 종가 대비' : '정규장 마감 뒤 움직임') + '</h2><span class="small">' +
+        (nqN ? '나스닥 실제 가격 · 30초마다' : du ? hm(new Date(du.at).toISOString()) + ' 기준 · 20초마다' : '') +
+        (dm && du && !nqN && S.usq && S.usq.busy ? ' · 나스닥 가격 받는 중…' : '');
+      rows = !du ? (M.err ? fail : loading) : du.items.map(function (x) {
+        var q = dm && usQ(x.c);
+        if (q) return nrow('#/night/us-' + x.c, usName(x), '<i class="nqtag">실제</i> 종가 ' + money('us', q.c || x.close), x.sp, q.p, q.ch != null ? q.ch : (q.c ? (q.p / q.c - 1) * 100 : x.chg), 'us');
+        return nrow('#/night/us-' + x.c, usName(x), '마감 때 ' + money('us', x.close) + ' · ' + ymdLabel(x.day), x.sp, x.est, x.chg, 'us');
+      }).join('') + (nqN ? rateBox('usq', '데이마켓 실제 가격') : '');
     }
     var tabs = '<div class="ntabs" role="tablist" aria-label="시장">' + N24_TABS.map(function (q) {
       return '<button role="tab" data-act="n24" data-v="' + q[0] + '" class="tab' + (q[0] === tab ? ' on' : '') + '" aria-selected="' + (q[0] === tab) + '">' + q[1] + '</button>';
@@ -1919,15 +1986,21 @@
     if (!it) return wait(N.err);
     var m = us ? 'us' : 'kr', h = us ? holdOf(function (q) { return q.market === 'us' && q.yt && q.yt.replace(/[^A-Z0-9]/gi, '').toUpperCase() === it.c; }) : myKrHolds()[id];
     var avg = h && +h.avg > 0 ? +h.avg : null, every = d.tf === '5m' ? '5분' : d.tf === '15m' ? '15분' : '30분';
+    if (us && usNightNow()) loadUsQ([it.c]);
+    var nq = us ? usQ(it.c) : null;
     var refName = us ? (d.open ? '어제 마감 때' : '정규장 마감 때') : '국장 종가';
-    out = head((us ? (d.open ? '미국 정규장 중' : '미국 정규장 마감 뒤') : (d.open ? '국장 정규장 중' : '국장 마감 뒤')) + ' · 바이낸스 선물 기준', us ? usName(it) : nightName(it),
-        (us ? '' : '≈') + money(m, it.est), ymdLabel(it.day) + (us ? ' 마감 때보다' : ' 종가보다'), it.chg) +
-      nightChart(d.pts || [], { m: m, ref: it.close, refName: refName, avg: avg, note: '바이낸스 선물 · ' + every + '마다 한 점 · 20초마다 새로 받아요' }) + '</section>';
+    out = (nq ? head('🌙 미국 데이마켓 중 · 나스닥 실제 가격', usName(it), money(m, nq.p), '어제 정규장 종가보다', nq.ch != null ? nq.ch : (nq.c ? (nq.p / nq.c - 1) * 100 : 0))
+        : head((us ? (d.open ? '미국 정규장 중' : '미국 정규장 마감 뒤') : (d.open ? '국장 정규장 중' : '국장 마감 뒤')) + ' · 바이낸스 선물 기준', us ? usName(it) : nightName(it),
+        (us ? '' : '≈') + money(m, it.est), ymdLabel(it.day) + (us ? ' 마감 때보다' : ' 종가보다'), it.chg)) +
+      nightChart(d.pts || [], { m: m, ref: it.close, refName: refName, avg: avg, note: '바이낸스 선물 · ' + every + '마다 한 점 · 20초마다 새로 받아요' + (nq ? ' (위 가격은 나스닥 실제 체결가)' : '') }) + '</section>';
     out += '<section class="card"><div class="ilist">' +
-      line((us ? '정규장 마감 때 <small class="small">' + ymdLabel(it.day) + ' 뉴욕 16:00</small>' : '국장 종가 <small class="small">' + ymdLabel(it.day) + ' 15:30</small>'), money(m, it.close)) +
+      line((us ? (nq ? '바이낸스 선물 · 마감 때' : '정규장 마감 때') + ' <small class="small">' + ymdLabel(it.day) + ' 뉴욕 16:00</small>' : '국장 종가 <small class="small">' + ymdLabel(it.day) + ' 15:30</small>'), money(m, it.close)) +
       line('마감 뒤 최고' + (us ? '' : ' <small class="small">어림값</small>'), (us ? '' : '≈') + money(m, it.hi), 'red') +
       line('마감 뒤 최저' + (us ? '' : ' <small class="small">어림값</small>'), (us ? '' : '≈') + money(m, it.lo), 'blue') +
-      (avg ? plLine(m, it.est, avg) : '') +
+      (avg && !nq ? plLine(m, it.est, avg) : '') +
+      (nq ? line('🌙 나스닥 실제 가격' + (nq.t ? ' <small class="small">' + secHm(nq.t) + '</small>' : ''), money('us', nq.p)) +
+        (nq.c ? line('나스닥 정규장 종가', money('us', nq.c)) : '') + line('바이낸스 선물 · 지금', money('us', it.est)) +
+        (avg ? line('실제 가격 · 내 평단 대비', pct((nq.p / avg - 1) * 100), tone((nq.p / avg - 1) * 100)) : '') : '') +
       (us ? '' : line('바이낸스 선물 가격 <small class="small">' + esc(it.s) + ' · 달러</small>', '$' + (+it.usd).toLocaleString('en-US', { maximumFractionDigits: 2 }))) +
       line('마지막 값', secHm(it.t)) + '</div>' + (usNow() ? '<p class="small nus">' + usLine() + '</p>' : '') + '</section>';
     var back = us ? '#/night/us' : '#/night/kr';
@@ -2315,6 +2388,8 @@
     f13: '13F: 미국 큰 기관이 분기 말 보유 주식을 45일 안에 SEC에 내는 공시예요. 최대 4달 늦은 정보예요.',
     ext: '시간외(프리·애프터마켓): 정규장 밖 거래라 거래가 적고 가격이 크게 튈 수 있어요. 지정가로 주문하세요.',
     light: '신호등: 지금 가격이 매수 기준가·손절가·매도가 사이 어디쯤인지예요. 초록 = 매수 기준가 근처 · 노랑 = 아직 위라 기다리기 · 주황 = 이미 매도가 쪽으로 많이 올라 추격 주의 · 빨강 = 손절가 근처 · 회색 = 끝난 신호(기한 지남·매도가 넘음·취소·매도 끝). 참고용이에요.',
+    tscore: '도착 알림 성적표: 매수 알림 뒤 가격이 매수 기준가까지 와서 \'매수가 도착\' 알림이 간 신호만 모았어요. 그 가격에 샀다고 보고, 뒤이어 간 매도가·손절가 도착 알림대로 팔았다면 몇 %였는지예요. 1차 매도가 있는 신호는 절반은 1차 매도가에, 나머지는 본전·나머지 매도 자리에 판 걸로 계산해요. 실제 체결 가격과 다를 수 있고, 과거 결과가 앞으로를 보장하지 않아요.',
+    talign: '추세 정렬: 일봉(약 한 달) · 시간봉(약 3일) · 분봉(약 30분) 흐름이 각각 오르는지 내리는지예요. 지금 가격이 그 기간 평균보다 위이고 평균도 오르면 오름이에요. 매수 신호는 셋 다 오름(3단 정렬)일 때 힘이 모여 있는 편이에요. 참고용이에요.',
     flow: '진행 단계: 매수 알림 → 가격이 매수 기준가에 닿음(매수가 도착) → 매도 기준가나 손절가에 닿음. 단계마다 알림이 한 번씩 와요 (알림 설정에서 끌 수 있어요).',
     xchk: '추가 점검: 시장 전체 추세, 돌파 때 거래량, 경제 일정, 외국인·기관 수급(국장), 레버리지 ETF 위험을 한 번 더 봐요. 걸린 항목은 지표 설정 → 추가 보호 장치에서 켜고 끌 수 있어요.'
   };
@@ -2913,16 +2988,63 @@
         return '<tr><th>' + h + '거래일</th><td class="' + tone(x.avg) + '">' + (x.avg == null ? '-' : pct(x.avg)) + '</td><td>' + (x.up == null ? '-' : x.up + '%') + '</td><td>' + (x.n || 0) + '</td></tr>';
       }).join('') + '</tbody></table>';
   }
+  // 도착 알림 성적표: 매수가에 닿은 신호를 '그 가격에 샀다'고 보고, 매도가·손절가 도착 알림대로 팔았다면 (서버가 5분마다 적은 기록)
+  var DEMO_TS = (function () {
+    var it = function (id, name, st, r, d) { return { id: id, name: name, st: st, r: r, at: new Date(Date.now() - d * 864e5).toISOString() }; };
+    var w = { n: 4, done: 3, open: 1, win: 2, loss: 1, avg: 1.9, best: 4.8, worst: -2.1, st: { sell: 1, trail: 1, stop: 1, open: 1 },
+      items: [it(9001, '삼성전자', null, null, 1), it(9002, '엔비디아 NVDA', 'sell', 4.8, 3), it(9003, 'KODEX 200', 'stop', -2.1, 4), it(9004, '비트코인', 'trail', 3.0, 6)] };
+    return { w: w, m: { n: 9, done: 7, open: 2, win: 4, loss: 3, avg: 1.2, best: 6.1, worst: -3.4, st: { sell: 2, trail: 1, be: 1, stop: 3, open: 2 }, items: w.items } };
+  })();
+  function loadTstat() {
+    if (!LIVE) { S.tstat = DEMO_TS; return; }
+    if (S.tstatBusy || (S.tstat && Date.now() - S.tstat._t < 3e5) || !code()) return;
+    S.tstatBusy = true;
+    rpc('app_touch_stats', { p_code: code() }).then(function (x) { S.tstat = x && typeof x === 'object' ? x : {}; })
+      .catch(function () { S.tstat = { err: 1 }; })
+      .then(function () { S.tstat._t = Date.now(); S.tstatBusy = false; if (route().p === 'stats') render(); });
+  }
+  function touchScore() {
+    loadTstat();
+    var T = S.tstat, k = S.tsW === 'm' ? 'm' : 'w';
+    var seg = '<div class="seg" role="group" aria-label="기간">' + [['w', '최근 7일'], ['m', '최근 30일']].map(function (q) {
+      return '<button data-act="tsw" data-v="' + q[0] + '" class="' + (k === q[0] ? 'on' : '') + '" aria-pressed="' + (k === q[0]) + '">' + q[1] + '</button>';
+    }).join('') + '</div>';
+    var head = '<div class="line"><h2>🎯 도착 알림 성적표 ' + tipBtn('tscore') + '</h2></div>';
+    if (!T) return '<section class="card tscore" id="tscore">' + head + '<p class="small">불러오는 중…</p></section>';
+    if (T.err) return '<section class="card tscore" id="tscore">' + head + '<p class="small">지금은 성적표를 못 불러왔어요. 잠시 뒤 다시 열어 주세요.</p></section>';
+    var g = T[k] || { n: 0 };
+    if (!g.n) return '<section class="card tscore" id="tscore">' + head + seg + '<p class="small">' + (k === 'w' ? '최근 7일' : '최근 30일') + ' 동안 매수가에 도착한 신호가 없어요. 도착 알림이 쌓이면 여기서 결과를 보여 드려요.</p>' + rateBox('score', '도착 알림 성적표') + '</section>';
+    var winR = g.done ? Math.round(g.win / g.done * 100) : null;
+    var ST = { sell: '🎯 매도가', trail: '📉 나머지 매도', be: '↩️ 본전', stop: '🛑 손절', time: '⏰ 기간 정리', half: '🎯 1차 매도 뒤 진행 중', open: '⏳ 진행 중' };
+    var chips = ['sell', 'trail', 'be', 'stop', 'time', 'half', 'open'].filter(function (s) { return g.st && g.st[s]; }).map(function (s) {
+      return '<span class="tschip ' + (s === 'stop' ? 'bad' : s === 'sell' || s === 'trail' ? 'ok' : '') + '">' + ST[s] + ' <b>' + g.st[s] + '</b></span>';
+    }).join('');
+    var row = function (x) {
+      var lab = x.st ? (ST[x.st] || x.st) : '⏳ 진행 중';
+      return '<a class="irow tsrow" href="#/alert/' + x.id + '"><span>' + esc(x.name || x.yt || '') + ' <small class="small">' + esc(wd(x.at)) + ' 도착</small></span><b class="' + (x.r == null ? '' : tone(x.r)) + '">' + (x.r == null ? '-' : pct(x.r)) + '</b><em>' + lab + '</em></a>';
+    };
+    var sum = g.done ? '끝난 ' + g.done + '개 중 이익 ' + g.win + '개 · 손실 ' + g.loss + '개' + (g.done ? ' · 가장 좋았던 ' + pct(g.best) + ' · 가장 나빴던 ' + pct(g.worst) : '')
+      : '아직 끝난 신호가 없어요. 매도가나 손절가에 닿으면 결과가 생겨요';
+    return '<section class="card tscore" id="tscore">' + head + seg +
+      '<div class="tsbig"><div><small>끝난 신호</small><b>' + g.done + '<i>개</i></b></div><div><small>이익 비율</small><b>' + (winR == null ? '-' : winR + '<i>%</i>') + '</b></div>' +
+      '<div><small>평균 결과</small><b class="' + (g.avg == null ? '' : tone(g.avg)) + '">' + (g.avg == null ? '-' : pct(g.avg)) + '</b></div><div><small>진행 중</small><b>' + g.open + '<i>개</i></b></div></div>' +
+      '<p class="small tssum">' + sum + '</p>' +
+      (chips ? '<div class="tschips">' + chips + '</div>' : '') +
+      ((g.items || []).length ? '<details class="tslist"' + (S.tsOpen ? ' open' : '') + '><summary>하나씩 보기 (' + g.items.length + ')</summary>' + g.items.map(row).join('') + '</details>' : '') +
+      '<p class="small tsfoot">매수 기준가에 닿으면 그 가격에 샀다고 보고, 도착 알림대로 팔았을 때예요 (1차 매도가 있으면 절반씩). 수수료·세금 0.2% 뺀 값 · 표본이 적어서 크게 흔들려요 · 참고용</p>' +
+      rateBox('score', '도착 알림 성적표') + '</section>';
+  }
   function pageStats() {
     var G = S.feed && S.feed.sig, all = !!S.sigAll;
     var head = top('<span class="navback"><a class="icon-btn" href="#/" aria-label="뒤로">' + ICON.back + '</a><span class="ntitle">매수 신호 실제 성적</span></span>');
-    if (!G) return head + '<main class="page"><p class="empty">' + (S.feed ? '아직 계산 전이에요. 매일 아침 7시 반쯤 새로 계산해요.' : '불러오는 중…') + '</p></main>' + menu('home');
+    if (!G) return head + '<main class="page">' + touchScore() + '<p class="empty">' + (S.feed ? '매수 신호 성적은 아직 계산 전이에요. 매일 아침 7시 반쯤 새로 계산해요.' : '불러오는 중…') + '</p></main>' + menu('home');
     var src = all || !G.rec ? { all: G.all, mk: G.mk } : G.rec;
     var tks = Object.keys(G.tk || {}).map(function (k) { return [k, G.tk[k]]; }).filter(function (x) { return x[1].done; })
       .sort(function (x, y) { return y[1].n - x[1].n; }).slice(0, 20);
     var rec = (G.recent || []).filter(function (x) { return all || x.rec; }).slice(0, 15);
     var hit = function (x) { return x.cancel ? '<i class="xt bad">취소</i>' : x.hit === 'target' ? '<i class="xt ok">목표가 ' + x.days + '일</i>' : x.hit === 'stop' ? '<i class="xt bad">손절 ' + x.days + '일</i>' : '<i class="xt">진행 중</i>'; };
-    return head + '<main class="page">' +
+    return head + '<main class="page">' + touchScore() +
+      '<h2 class="grp">매수 알림 때 가격 기준</h2>' +
       '<p class="notice" style="margin:0">앱이 보낸 매수 신호를 실제로 따라가 봤어요. 알림 때 가격 기준, 수수료·세금 빼기 전이에요.</p>' +
       (G.rec ? '<div class="seg" role="group" aria-label="범위"><button data-act="sigall" data-v="0" class="' + (!all ? 'on' : '') + '" aria-pressed="' + !all + '">기본 조건 통과</button><button data-act="sigall" data-v="1" class="' + (all ? 'on' : '') + '" aria-pressed="' + all + '">모든 후보 (5점 이상)</button></div>' : '') +
       '<section class="card"><div class="line"><h2>전체</h2><span class="small">' + (src.all ? src.all.n : 0) + '번 · ' + (G.from ? kstDay(G.from).slice(5).replace('-', '/') + '부터' : '') + '</span></div>' + sigAgg(src.all) + '</section>' +
@@ -2943,7 +3065,7 @@
     return top('<h1 class="ltitle">지표 설정</h1>', '', demoBar() +
         '<p class="notice">받을 매수 알림을 정해요. 홈 목록과 푸시 알림 모두 이 조건으로 걸러져요.</p>') +
       '<main class="page">' + glanceCard(p) + paperSection() + condSection(p) + protectSection(p) +
-      '<a class="link-row" href="#/stats">매수 신호 실제 성적 (실제로 맞았는지) →</a>' +
+      '<a class="link-row" href="#/stats">매수 신호 실제 성적 · 도착 알림 성적표 →</a>' +
       '<p class="foot-note">모의 투자는 실제 돈이 움직이지 않는 연습이에요. 알림 뒤 1시간봉 가격으로 \'알림대로 샀다면\'을 계산해서 실제 체결과 다를 수 있어요. 과거·모의 성적은 미래 수익을 보장하지 않아요. 투자 참고용 정보이며 투자자문이 아니에요.</p></main>' + menu('ind');
   }
   function pageSettings() {
@@ -2958,6 +3080,7 @@
       '<h2 class="grp">타점 도착 알림 ' + tipBtn('flow') + '</h2><section class="list">' +
       sw('touch', p.touch !== false, '🎯 매수가 도착', '매수 알림 뒤 가격이 매수 기준가까지 내려오면 한 번 더 알려 드려요') +
       sw('exit', p.exit !== false, '🛑 매도가 · 손절가 도착', '매수가에 도착한 뒤 매도 기준가나 손절가에 닿으면 알려 드려요 · 14일 지나면 정리할 때도') + '</section>' +
+      '<a class="link-row" href="#/stats">🎯 도착 알림 성적표 (알림대로 했다면 몇 %였는지) →</a>' +
       (function () {
         var kinds = [p.sell, p.brief, mk.indexOf('kr') >= 0 ? p.recap : null, p.wallst, p.hilo !== false].filter(function (v) { return v !== null; }), onN = kinds.filter(Boolean).length;
         return '<details class="card acc kinds"' + (S.kindsOpen ? ' open' : '') + '><summary data-kinds="1"><span><b>받을 알림 종류</b><small class="small">' + kinds.length + '가지 중 ' + onN + '가지 켬 · 매도 · 브리핑 · 요약 · 월가 픽 · 신고가</small></span><span class="chev" aria-hidden="true"></span></summary><div class="accb list inner">' +
@@ -3445,9 +3568,11 @@
     touch: function () { var p = prefs(); p.touch = p.touch === false; savePrefs(p); toast(p.touch ? '매수가 도착 알림을 받아요' : '매수가 도착 알림을 껐어요'); },
     jump: function (el) { var t = document.getElementById(el.dataset.v); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
     krreg: function (el) { store.set('tn_kr_reg', el.dataset.v === '1'); render(); },
+    rate: function (el) { var v = (el.dataset.v || '').split('|'); S.rateOpen = { feat: v[0], kind: v[1] }; render(); var i = document.querySelector('form.rate input'); if (i) i.focus(); },
     lightf: function (el) { var v = el.dataset.v || null; S.lightF = S.lightF === v ? null : v; render(); },
     exit: function () { var p = prefs(); p.exit = p.exit === false; savePrefs(p); toast(p.exit ? '매도가 · 손절가 도착 알림을 받아요' : '매도가 · 손절가 도착 알림을 껐어요'); },
     sigall: function (el) { S.sigAll = el.dataset.v === '1'; render(); },
+    tsw: function (el) { S.tsW = el.dataset.v === 'm' ? 'm' : 'w'; render(); },
     headall: function () { S.headAll = !S.headAll; render(); },
     brief: function () { var p = prefs(); p.brief = !p.brief; savePrefs(p); toast(p.brief ? '아침 브리핑을 받아요' : '아침 브리핑을 껐어요'); },
     hilo: function () { var p = prefs(); p.hilo = p.hilo === false; savePrefs(p); toast(p.hilo ? '1년 신고가 · 신저가를 알려 드려요' : '1년 신고가 · 신저가 알림을 껐어요'); },
@@ -3555,6 +3680,7 @@
     var c = e.target.classList; if (!c) return;
     if (c.contains('brk')) S.brkOpen = e.target.open; else if (c.contains('bulk')) S.bulkOpen = e.target.open; else if (c.contains('kinds')) S.kindsOpen = e.target.open;
     else if (c.contains('mctx')) S.mctxOpen = e.target.open; else if (c.contains('indsum')) S.glanceOpen = e.target.open;
+    else if (c.contains('tslist')) S.tsOpen = e.target.open;
   }, true);
   $app.addEventListener('pointermove', chartScrub);
   $app.addEventListener('pointerdown', chartScrub);
@@ -3613,6 +3739,23 @@
       rpc('app_dev_reply', { p_key: devKey(), p_id: rid, p_body: rb })
         .then(function (ok) { if (ok === true) { S.devReply = null; toast('답글을 달았어요'); S.devfb = null; loadDevFb(true); } else toast('답글을 달지 못했어요'); })
         .catch(function () { toast('답글을 달지 못했어요'); })
+        .then(function () { S.busy = false; render(); });
+      return;
+    }
+    if (form === 'rate') {
+      e.preventDefault();
+      var rf = e.target.getAttribute('data-feat'), rk = e.target.getAttribute('data-kind'), rl = e.target.getAttribute('data-label');
+      var rbody = '[' + rl + '] ' + (rk === '좋아요' ? '👍' : '👎') + ((e.target.body.value || '').trim() ? ' ' + (e.target.body.value || '').trim() : '');
+      var done = function () { var r = rated(); r[rf] = new Date().toISOString(); store.set('tn_rate', r); S.rateOpen = null; S.rateDone = rf; };
+      if (!LIVE) { done(); render(); return; }
+      var rtok = randStr();
+      S.busy = true; render();
+      rpcAs('app_feedback2', { p_code: code(), p_kind: rk === '좋아요' ? '좋아요' : '불편해요', p_body: rbody, p_ver: (S.ann && S.ann[0] && S.ann[0].id) || '', p_tok: rtok, p_mail: false })
+        .then(function (r) {
+          if (r && r.ok) { done(); var mine = fbMine(); mine.unshift({ id: r.id, tok: rtok, at: new Date().toISOString() }); store.set(K.fbmine, mine.slice(0, 30)); S.fbm = null; }
+          else toast('지금은 보낼 수 없어요. 잠시 뒤 다시 해 주세요');
+        })
+        .catch(function () { toast('보내지 못했어요. 인터넷 연결을 확인해 주세요'); })
         .then(function () { S.busy = false; render(); });
       return;
     }
