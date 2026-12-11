@@ -2388,7 +2388,7 @@
     f13: '13F: 미국 큰 기관이 분기 말 보유 주식을 45일 안에 SEC에 내는 공시예요. 최대 4달 늦은 정보예요.',
     ext: '시간외(프리·애프터마켓): 정규장 밖 거래라 거래가 적고 가격이 크게 튈 수 있어요. 지정가로 주문하세요.',
     light: '신호등: 지금 가격이 매수 기준가·손절가·매도가 사이 어디쯤인지예요. 초록 = 매수 기준가 근처 · 노랑 = 아직 위라 기다리기 · 주황 = 이미 매도가 쪽으로 많이 올라 추격 주의 · 빨강 = 손절가 근처 · 회색 = 끝난 신호(기한 지남·매도가 넘음·취소·매도 끝). 참고용이에요.',
-    tscore: '도착 알림 성적표: 매수 알림 뒤 가격이 매수 기준가까지 와서 \'매수가 도착\' 알림이 간 신호만 모았어요. 그 가격에 샀다고 보고, 뒤이어 간 매도가·손절가 도착 알림대로 팔았다면 몇 %였는지예요. 1차 매도가 있는 신호는 절반은 1차 매도가에, 나머지는 본전·나머지 매도 자리에 판 걸로 계산해요. 실제 체결 가격과 다를 수 있고, 과거 결과가 앞으로를 보장하지 않아요.',
+    tscore: '도착 알림 성적표: 매수 알림 뒤 가격이 매수 기준가까지 와서 \'매수가 도착\' 알림이 간 신호만 모았어요. 그 가격에 샀다고 보고, 뒤이어 간 매도가·손절가 도착 알림대로 팔았다면 몇 %였는지예요. 1차 매도가 있는 신호는 절반은 1차 매도가에, 나머지는 본전·나머지 매도 자리에 판 걸로 계산해요. \'원래 이 방식은?\'은 지난 2~3년 시세로 같은 규칙을 되돌려 계산한 값(점수 5 이상 모든 후보)이에요. 실제 체결 가격과 다를 수 있고, 과거 결과가 앞으로를 보장하지 않아요.',
     talign: '추세 정렬: 일봉(약 한 달) · 시간봉(약 3일) · 분봉(약 30분) 흐름이 각각 오르는지 내리는지예요. 지금 가격이 그 기간 평균보다 위이고 평균도 오르면 오름이에요. 매수 신호는 셋 다 오름(3단 정렬)일 때 힘이 모여 있는 편이에요. 참고용이에요.',
     flow: '진행 단계: 매수 알림 → 가격이 매수 기준가에 닿음(매수가 도착) → 매도 기준가나 손절가에 닿음. 단계마다 알림이 한 번씩 와요 (알림 설정에서 끌 수 있어요).',
     xchk: '추가 점검: 시장 전체 추세, 돌파 때 거래량, 경제 일정, 외국인·기관 수급(국장), 레버리지 ETF 위험을 한 번 더 봐요. 걸린 항목은 지표 설정 → 추가 보호 장치에서 켜고 끌 수 있어요.'
@@ -2411,7 +2411,7 @@
     [/단기선 상향/, '단기 평균선 위로'], [/단기선 하향/, '단기 평균선 아래로']];
   function plainReason(r) { REASON.forEach(function (x) { r = r.replace(x[0], x[1]); }); return r; }
   function where(a) { return MARKET[a.market] + (a.category ? ' › ' + a.category : '') + ' · ' + dayLabel(a.created_at) + ' ' + (a.reason ? plainReason(a.reason) : hm(a.created_at)); }
-  function extTag(a) { var r = a.market === 'us' && /프리마켓|애프터마켓/.exec(a.reason || ''); return r ? r[0] : ''; }
+  function extTag(a) { var r = a.market === 'us' && /프리마켓|애프터마켓|데이마켓/.exec(a.reason || ''); return r ? r[0] : (a.flags && a.flags.dm ? '데이마켓' : ''); }
   function akey(a) { return a.market + '|' + (a.yt || a.name); }
   function groupAlerts(items) {            // 같은 종목은 카드 하나로 (가장 최근 알림이 위)
     var by = {}, order = [];
@@ -2775,6 +2775,34 @@
     rpc('app_alert_one', { p_code: code(), p_id: +id }).then(function (x) { S.one[id] = { a: x && x.id ? x : null }; })
       .catch(function () { S.one[id] = { a: null, err: true }; }).then(function () { if (route().p === 'alert') render(); });
   }
+  // 같은 종목에 매수 알림이 여러 개 진행 중일 때: 최근 60일 알림과 지금 단계를 한 칸에 (서버 app_alert_peers)
+  function loadPeers(yt) {
+    S.peers = S.peers || {};
+    var P = S.peers[yt];
+    if (!LIVE || !yt || (P && (P.busy || Date.now() - (P.at || 0) < 120000))) return;
+    S.peers[yt] = { busy: true, at: Date.now(), list: P && P.list };
+    rpc('app_alert_peers', { p_code: code(), p_yt: yt }).then(function (xs) { S.peers[yt] = { at: Date.now(), list: Array.isArray(xs) ? xs : [] }; })
+      .catch(function () { S.peers[yt] = { at: Date.now(), list: P && P.list, err: true }; })
+      .then(function () { if (route().p === 'alert') render(); });
+  }
+  var PEER_ST = { wait: ['⏳ 기다리는 중', ''], touch: ['🎯 매수가 도착', 'ok'], open: ['📈 모의 보유 중', 'ok'], half: ['🎯 1차 매도 뒤', 'ok'],
+    stop: ['🛑 손절가 도착', 'bad'], sell: ['🎯 매도가 도착', 'ok'], be: ['↩️ 본전에서 끝', ''], trail: ['📉 나머지 매도', 'ok'], time: ['⏰ 기간 정리', ''],
+    nofill: ['기준가에 안 와서 끝', ''], done: ['끝남', ''], cancel: ['취소됨', 'bad'] };
+  function peersCard(a) {
+    if (a.side !== 'buy') return '';
+    loadPeers(a.yt);
+    var P = S.peers && S.peers[a.yt], xs = (P && P.list) || [], m = a.market;
+    var live = xs.filter(function (x) { return /^(wait|touch|open|half)$/.test(x.st); });
+    if (live.length < 2) return '';
+    var ended = xs.length - live.length;
+    var rows = live.map(function (x) {
+      var L = PEER_ST[x.st] || [x.st, ''], me = String(x.id) === String(a.id);
+      return '<a class="peer' + (me ? ' on' : '') + '" href="#/alert/' + esc(x.id) + '"' + (me ? ' aria-current="true"' : '') + '><span><b>' + esc(wd(x.at)) + ' 알림</b>' + (me ? ' <small>지금 보는 알림</small>' : '') +
+        '<i class="pst ' + L[1] + '">' + L[0] + '</i></span><em>매수 ' + money(m, x.buy) + '<br>손절 ' + money(m, x.stop) + '</em></a>';
+    }).join('');
+    return '<section class="card peers" id="s-peers"><h2>이 종목 진행 중인 알림 <small class="small">' + live.length + '개' + (ended ? ' · 끝난 것 ' + ended + '개' : '') + ' · 최근 60일</small></h2>' +
+      '<p class="small">같은 종목에 매수 알림이 여러 번 왔어요. 실제로 산 알림의 손절가 · 매도가만 보면 돼요. 같은 종목의 도착 알림은 한 번으로 묶어서 보내요.</p>' + rows + '</section>';
+  }
   function pageDetail(id) {
     var a = ((S.feed && S.feed.alerts) || []).filter(function (x) { return String(x.id) === String(id); })[0];
     if (!a && S.feed && /^\d+$/.test(String(id))) { loadOne(id); a = ((S.one || {})[id] || {}).a; }
@@ -2790,6 +2818,7 @@
       (extTag(a) ? '<p class="info" style="margin:0 0 8px">' + extTag(a) + ' 알림이에요 ' + tipBtn('ext') + '</p>' : '') + '<h1 style="margin:0;font-size:22px">' + esc(a.name) + '</h1><div class="big-price"><strong>' + money(m, a.price) + '</strong><span class="small">알림 때 가격</span></div>' + (buy ? lightRow(a) : '') + qact + chartBox(a, ((S.feed && S.feed.alerts) || []).filter(function (x) { return akey(x) === akey(a); })) +
       (m === 'kr' ? nightLine(krCode(a.yt)) : '') + (m === 'kr' ? '<p class="small" style="margin:10px 0 0">주문 전에는 증권사 앱에서 현재가를 꼭 확인해 주세요.</p>' : '') + '</section>');
     if (buy) out.push(flowSteps(a));
+    if (buy) out.push(peersCard(a));
     var same = ((S.feed && S.feed.alerts) || []).filter(function (x) { return akey(x) === akey(a); })
       .sort(function (x, y) { return String(y.created_at).localeCompare(String(x.created_at)); });
     if (same.length > 1) out.push('<section class="card"><h2>이 종목 알림 기록 <small class="small">최근 3일 · ' + same.length + '번 · 누르면 그때 내용</small></h2><div class="tline">' + same.map(function (x) {
@@ -2993,7 +3022,9 @@
     var it = function (id, name, st, r, d) { return { id: id, name: name, st: st, r: r, at: new Date(Date.now() - d * 864e5).toISOString() }; };
     var w = { n: 4, done: 3, open: 1, win: 2, loss: 1, avg: 1.9, best: 4.8, worst: -2.1, st: { sell: 1, trail: 1, stop: 1, open: 1 },
       items: [it(9001, '삼성전자', null, null, 1), it(9002, '엔비디아 NVDA', 'sell', 4.8, 3), it(9003, 'KODEX 200', 'stop', -2.1, 4), it(9004, '비트코인', 'trail', 3.0, 6)] };
-    return { w: w, m: { n: 9, done: 7, open: 2, win: 4, loss: 3, avg: 1.2, best: 6.1, worst: -3.4, st: { sell: 2, trail: 1, be: 1, stop: 3, open: 2 }, items: w.items } };
+    var base = { kr: { n: 1352, win: 30.4, aw: 6.4, al: -2.7, avg: 0.07 }, us: { n: 2295, win: 31.2, aw: 3.7, al: -1.8, avg: -0.08 }, crypto: { n: 1933, win: 24.3, aw: 5.6, al: -3.04, avg: -0.94 } };
+    w.mk = { kr: 1, us: 1, crypto: 1 };
+    return { base: base, w: w, m: { n: 9, done: 7, open: 2, win: 4, loss: 3, avg: 1.2, best: 6.1, worst: -3.4, mk: { kr: 4, us: 3 }, st: { sell: 2, trail: 1, be: 1, stop: 3, open: 2 }, items: w.items } };
   })();
   function loadTstat() {
     if (!LIVE) { S.tstat = DEMO_TS; return; }
@@ -3029,10 +3060,32 @@
       '<div class="tsbig"><div><small>끝난 신호</small><b>' + g.done + '<i>개</i></b></div><div><small>이익 비율</small><b>' + (winR == null ? '-' : winR + '<i>%</i>') + '</b></div>' +
       '<div><small>평균 결과</small><b class="' + (g.avg == null ? '' : tone(g.avg)) + '">' + (g.avg == null ? '-' : pct(g.avg)) + '</b></div><div><small>진행 중</small><b>' + g.open + '<i>개</i></b></div></div>' +
       '<p class="small tssum">' + sum + '</p>' +
-      (chips ? '<div class="tschips">' + chips + '</div>' : '') +
+      (chips ? '<div class="tschips">' + chips + '</div>' : '') + tsBase(T.base, g) +
       ((g.items || []).length ? '<details class="tslist"' + (S.tsOpen ? ' open' : '') + '><summary>하나씩 보기 (' + g.items.length + ')</summary>' + g.items.map(row).join('') + '</details>' : '') +
       '<p class="small tsfoot">매수 기준가에 닿으면 그 가격에 샀다고 보고, 도착 알림대로 팔았을 때예요 (1차 매도가 있으면 절반씩). 수수료·세금 0.2% 뺀 값 · 표본이 적어서 크게 흔들려요 · 참고용</p>' +
       rateBox('score', '도착 알림 성적표') + '</section>';
+  }
+  function tsBase(B, g) {                 // '원래 이 방식은?' — 백테스트(지난 2~3년)에서 매수 기준가에 닿아 산 경우의 승률 · 이익/손실 크기
+    if (!B || typeof B !== 'object') return '';
+    var used = g && g.mk ? Object.keys(g.mk).filter(function (m) { return B[m] && g.mk[m]; }) : [];
+    var mks = (used.length ? used : ['kr', 'us', 'crypto']).filter(function (m) { return B[m] && B[m].n >= 30; });
+    if (!mks.length) return '';
+    var rows = mks.map(function (m) {
+      var b = B[m];
+      return '<div class="tsb"><span>' + MARKET[m] + '</span><b>10번 중 ' + Math.max(1, Math.round(b.win / 10)) + '번 이익</b>' +
+        '<small>이길 때 <i class="' + tone(b.aw) + '">' + pct(b.aw) + '</i> · 질 때 <i class="' + tone(b.al) + '">' + pct(b.al) + '</i> · 평균 <i class="' + tone(b.avg) + '">' + pct(b.avg) + '</i></small></div>';
+    }).join('');
+    var tot = 0, wsum = 0;
+    mks.forEach(function (m) { var w = (g && g.mk && g.mk[m]) || 1; tot += w; wsum += w * B[m].win; });
+    var wr = tot ? wsum / tot / 100 : 0.3, note = '';
+    if (g && g.done >= 3 && !g.win && wr < 1) {
+      var odds = Math.round(1 / Math.pow(1 - wr, g.done));
+      note = '<p class="small tsnote">끝난 ' + g.done + '개가 모두 손실이에요. 이 방식에서 ' + g.done + '번 연속 손실은 약 ' + odds + '번에 1번 생기는 일이라, 아직 고장이라고 보긴 일러요. 계속 이러면 기준을 다시 볼게요.</p>';
+    } else if (g && g.done >= 3) {
+      note = '<p class="small tsnote">지금 이익 비율 ' + Math.round(g.win / g.done * 100) + '% · 원래 약 ' + Math.round(wr * 100) + '%예요. 표본이 적을 땐 크게 흔들려요.</p>';
+    }
+    return '<div class="tsbase"><div class="tsbh"><b>원래 이 방식은?</b><small>지난 2~3년을 되돌려 계산 · 매수 기준가에 닿아 산 경우</small></div>' + rows +
+      '<p class="small tsfoot">이기는 횟수는 적고, 이길 때 크게 이기는 구조예요. 평균은 0% 근처라서, 손절가를 지켜 손실을 작게 끊는 게 가장 중요해요.</p>' + note + '</div>';
   }
   function pageStats() {
     var G = S.feed && S.feed.sig, all = !!S.sigAll;
@@ -3075,7 +3128,7 @@
     var c = code();
     return top('<h1 class="ltitle" data-act="devtap">알림 설정</h1>', '', demoBar()) + '<main class="page">' + help + denied +
       '<section class="list">' + sw('push', on, '푸시 알림 받기', S.busy ? '켜는 중…' : (on ? '켜져 있어요' : '타점이 생기면 바로 알려 드려요'), S.busy) +
-      sw('mk-kr', mk.indexOf('kr') >= 0, '국장', '평일 09:15 ~ 15:20') + sw('mk-us', mk.indexOf('us') >= 0, '미장', '프리마켓 18:00 ~ 애프터마켓 다음 날 10:00 (한국 시간, 서머타임 1시간 빠름)') +
+      sw('mk-kr', mk.indexOf('kr') >= 0, '국장', '평일 09:15 ~ 15:20') + sw('mk-us', mk.indexOf('us') >= 0, '미장', '프리마켓 18:00 ~ 애프터마켓 다음 날 10:00 · 데이마켓 11:00 ~ 18:00 (한국 시간, 서머타임 1시간 빠름)') +
       sw('mk-crypto', mk.indexOf('crypto') >= 0, '코인', '24시간') + sw('quiet', p.quiet, '방해 금지', '밤 12시 ~ 아침 7시는 조용히') + '</section>' +
       '<h2 class="grp">타점 도착 알림 ' + tipBtn('flow') + '</h2><section class="list">' +
       sw('touch', p.touch !== false, '🎯 매수가 도착', '매수 알림 뒤 가격이 매수 기준가까지 내려오면 한 번 더 알려 드려요') +
