@@ -11,6 +11,9 @@
 #     산 가격까지 내려오면 '나머지 팔 자리'
 #   - 14일 동안 둘 다 안 닿으면 ⏰ 정리할 때 (반 매도 뒤 나머지는 60일)
 #   - 단계마다 한 번만 (서버 flags.exit 단계를 '지금 단계일 때만' 바꾸고, 바꾼 경우에만 보내요)
+# 같은 종목에 알림이 여러 개 진행 중이면 (2026-12-10):
+#   - 같은 실행에서 같은 종목 · 같은 단계(도착 · 손절 · 매도 …)는 푸시 · 카톡을 한 번으로 묶어서 보내요
+#   - 같은 종목 · 같은 단계를 6시간 안에 이미 알렸으면 표시만 바꾸고 또 울리지 않아요 (앱 화면에는 그대로 보여요)
 # 받는 곳: 앱은 그 매수 알림을 받는 설정의 휴대폰 (알림 설정에서 '매수가 도착' · '매도가·손절가 도착'을 각각 끌 수 있어요)
 #          카톡은 처음 매수 알림을 카톡으로 받은 경우에만 주인에게.
 #          비밀값 ALERT_SETTINGS에 "카톡_매수가_도착": false / "카톡_매도가_도착": false 면 카톡만 꺼요
@@ -33,6 +36,7 @@ MAX_TICKERS = 80
 MAX_FIRE = 20                     # 한 번에 보내는 최대 개수 (나머지는 다음 실행에)
 KAKAO_KEEP = timedelta(days=70)
 FINAL_X = ("stop", "sell", "be", "trail", "time")
+QUIET_SAME = timedelta(hours=6)   # 같은 종목 · 같은 단계를 다시 울리지 않는 시간
 
 
 def money(market, v):
@@ -233,6 +237,56 @@ def exit_kakao(rt, a, x, last, session_name=""):
     return fit(rt, [f"{EXIT_TITLE[x['st']]} · {a.get('name') or a['yt']}"] + ls + ["참고용 · 실제 주문은 직접 확인하고 하세요"])
 
 
+def levels(m, vals, n=3):
+    """가격 여러 개 → '$252.84 · $252.14 외 1개' (같은 값은 하나로 · 높은 것부터)"""
+    vs = sorted({round(float(v), 6) for v in vals if v is not None}, reverse=True)
+    t = " · ".join(money(m, v) for v in vs[:n])
+    return t + (f" 외 {len(vs) - n}개" if len(vs) > n else "")
+
+
+def group_texts(rt, kind, st, group, last, session_name=""):
+    """같은 종목 알림 여러 개를 한 번에 알릴 때의 (푸시, 카톡 글)"""
+    a0 = max(group, key=lambda a: int(a["id"]))                 # 가장 최근 알림 화면으로
+    m, n, name = a0["market"], len(group), a0.get("name") or a0["yt"]
+    sess = f" ({session_name})" if session_name else ""
+    if kind == "t":
+        title = f"🎯 매수가 도착 · {name} (알림 {n}개)"
+        l1 = f"같은 종목 매수 알림 {n}개의 기준가 {levels(m, [a['buy'] for a in group])}에 닿았어요 · 지금 {money(m, last)}{sess}"
+        l2 = f"손절 {levels(m, [a['stop'] for a in group])} · 사기 전에 차트를 한 번 더 보세요"
+        tag = f"t{a0['id']}"
+    else:
+        xs = [exit_state(a) for a in group]
+        lv = levels(m, [x.get("lv") for x in xs]) if st != "time" else ""
+        title = f"{EXIT_TITLE[st]} · {name} (알림 {n}개)"
+        l1 = {"stop": f"손절가 {lv}에 닿았어요", "sell": f"매도 기준가 {lv}에 닿았어요", "half": f"1차 매도가 {lv}에 닿았어요",
+              "be": "1차 매도 뒤 산 가격까지 내려왔어요", "trail": "1차 매도 뒤 고점에서 많이 빠졌어요",
+              "time": "산 지 오래 지나도록 매도가 · 손절가에 안 닿았어요"}[st] + f" · 지금 {money(m, last)}{sess}"
+        l2 = {"stop": f"같은 종목 알림 {n}개 모두 계획대로라면 손절할 자리예요", "sell": f"같은 종목 알림 {n}개 모두 계획대로라면 팔 자리예요",
+              "half": "계획대로라면 각각 절반을 팔고, 나머지 손절가는 산 가격으로 올려요",
+              "be": f"같은 종목 알림 {n}개의 나머지 절반을 정리할 자리예요", "trail": f"같은 종목 알림 {n}개의 나머지 절반을 팔 자리예요",
+              "time": f"같은 종목 알림 {n}개 모두 계획대로라면 지금 가격에 정리해요"}[st]
+        tag = f"x{a0['id']}"
+    push = {"title": title, "body": l1 + "\n" + l2, "url": f"./#/alert/{a0['id']}", "tag": tag}
+    return push, fit(rt, [title, l1, l2, "참고용 · 실제 주문은 직접 확인하고 하세요"])
+
+
+def recently_told(rows, a, kind, st, now):
+    """같은 종목의 다른 알림이 같은 단계를 6시간 안에 이미 알렸나"""
+    cut = pd.Timestamp(now) - QUIET_SAME
+    for b in rows:
+        if b is a or b["yt"] != a["yt"] or b["id"] == a["id"]:
+            continue
+        f = b.get("flags") if isinstance(b.get("flags"), dict) else {}
+        x = f.get("touch") if kind == "t" else (f.get("exit") if isinstance(f.get("exit"), dict) and f["exit"].get("st") == st else None)
+        if isinstance(x, dict) and x.get("at"):
+            try:
+                if _ts(x["at"]) >= cut:
+                    return True
+            except (TypeError, ValueError):
+                pass
+    return False
+
+
 def set_exit(i, expect, x):
     return int(ab.rpc("engine_alert_exit", {"p_id": int(i), "p_expect": expect, "p_exit": x}) or 0) == 1
 
@@ -262,17 +316,25 @@ def run(rt, book, now):
     tk = book["flags"].get("tk") or {}
     ctx = {"subs": {}, "token": None, "pushed": 0, "kakao": 0}
 
-    def deliver(a, push, text, pref, kakao_on):
+    def deliver(group, push, text, pref, kakao_on):
+        """group: 같이 알리는 알림들 (보통 1개) · 휴대폰마다 그중 받는 설정인 알림이 하나라도 있으면 한 번만"""
         if ab.VAPID_PRIVATE:
             try:
                 if pref not in ctx["subs"]:                       # 그 알림을 끈 휴대폰은 빼요
                     ctx["subs"][pref] = [s for s in ab.get_subs() if (s.get("prefs") or {}).get(pref, True) is not False]
-                row = {k: a.get(k) for k in ("market", "side", "score", "grade", "misses", "flags")}
-                n, _ = ab.send_push(ctx["subs"][pref], [(row, push)], now)
-                ctx["pushed"] += n
+                rows_ = [{k: a.get(k) for k in ("market", "side", "score", "grade", "misses", "flags")} for a in group]
+                if len(rows_) == 1:
+                    n, _ = ab.send_push(ctx["subs"][pref], [(rows_[0], push)], now)
+                    ctx["pushed"] += n
+                else:
+                    for s in ctx["subs"][pref]:
+                        row = next((r for r in rows_ if ab.wants(s.get("prefs"), r, now)), None)
+                        if row is not None:
+                            n, _ = ab.send_push([s], [(row, push)], now)
+                            ctx["pushed"] += n
             except Exception as e:
                 rt.log(f"도착 알림 푸시 실패 ({ab.why(e)})")
-        if kakao_on and str(a["id"]) in tk:
+        if kakao_on and any(str(a["id"]) in tk for a in group):
             try:
                 ctx["token"] = ctx["token"] or rt.base.get_access_token()
                 rt.send_short(ctx["token"], text)
@@ -281,7 +343,8 @@ def run(rt, book, now):
             except Exception as e:
                 rt.log(f"도착 알림 카톡 실패 ({type(e).__name__})")
 
-    fired = xfired = 0
+    fired = xfired = quiet = 0
+    events = []                                                  # (종류, 종목, 단계, 알림, 지금 가격, 장 이름, 단계 내용)
     # 1) 매수가 도착
     for a in [a for a in live if a in live_w]:
         if fired >= MAX_FIRE:
@@ -301,7 +364,7 @@ def run(rt, book, now):
             rt.log(f"매수가 도착 표시 실패 ({ab.why(e)})")
             continue
         fired += 1
-        deliver(a, push_of(a, last, sname), kakao_of(rt, a, last, sname), "touch", rt.S.get("카톡_매수가_도착", True))
+        events.append(("t", a["yt"], "", a, last, sname, None))
     # 2) 매도가 · 손절가 도착 (이번 실행에 막 도착한 것은 다음 실행부터)
     for a in [a for a in live if a in live_h]:
         if xfired >= MAX_FIRE:
@@ -324,12 +387,35 @@ def run(rt, book, now):
             continue
         xfired += 1
         sname = pw.us_name(rt, now) if a["market"] == "us" else ""
-        deliver(a, exit_push(a, x, last, sname), exit_kakao(rt, a, x, last, sname), "exit", rt.S.get("카톡_매도가_도착", True))
+        a = {**a, "flags": {**(a.get("flags") if isinstance(a.get("flags"), dict) else {}), "exit": x}}
+        events.append(("x", a["yt"], x["st"], a, last, sname, x))
+    # 3) 알리기: 같은 종목 · 같은 단계는 한 번으로 묶고, 6시간 안에 이미 알린 건 또 울리지 않아요
+    groups = {}
+    for ev in events:
+        groups.setdefault(ev[:3], []).append(ev)
+    for (kind, yt, st), evs in groups.items():
+        group = [ev[3] for ev in evs]
+        if any(recently_told(rows, g, kind, st, now) for g in group):
+            quiet += len(group)
+            continue
+        last, sname = evs[-1][4], evs[-1][5]
+        if len(group) == 1:
+            a = group[0]
+            push, text = (push_of(a, last, sname), kakao_of(rt, a, last, sname)) if kind == "t" else \
+                         (exit_push(a, evs[0][6], last, sname), exit_kakao(rt, a, evs[0][6], last, sname))
+        else:
+            push, text = group_texts(rt, kind, st, group, last, sname)
+        if kind == "t":
+            deliver(group, push, text, "touch", rt.S.get("카톡_매수가_도착", True))
+        else:
+            deliver(group, push, text, "exit", rt.S.get("카톡_매도가_도착", True))
     parts = []
     if fired:
         parts.append(f"매수가 도착 {fired}건")
     if xfired:
         parts.append(f"매도가·손절가 도착 {xfired}건")
     if parts:
-        return f" · {' · '.join(parts)} (푸시 {ctx['pushed']}건 · 카톡 {ctx['kakao']}건)" + nnote
+        more = f" · 같은 종목 묶음 {len(events) - len(groups)}건" if len(events) > len(groups) else ""
+        more += f" · 6시간 안 같은 알림이라 조용히 {quiet}건" if quiet else ""
+        return f" · {' · '.join(parts)} (푸시 {ctx['pushed']}건 · 카톡 {ctx['kakao']}건{more})" + nnote
     return f" · 도착 알림 대기 {len(wait)}개 · 보유 {len(hold)}개" + nnote

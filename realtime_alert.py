@@ -63,6 +63,10 @@ try:                                   # 가격 알림 파일을 아직 안 올�
     import price_watch
 except ImportError:
     price_watch = None
+try:                                   # 미장 데이마켓(나스닥 야간 세션) 1분 시세 (파일이 없어도 엔진은 그대로)
+    import nasdaq_us
+except ImportError:
+    nasdaq_us = None
 try:                                   # 매수가 도착 알림 (파일이 없어도 엔진은 그대로)
     import buy_touch
 except ImportError:
@@ -201,25 +205,50 @@ def session(market, ts):
     return start, EARLY_CLOSE.get(market, {}).get(day, close)
 
 
-US_EXT = bool(S.get("미장_시간외", True))      # True: 미장 프리마켓·애프터마켓에도 타점 확인 (데이마켓은 무료 시세 자료가 없어서 못 봄)
-SESS_KO = {"pre": "프리마켓", "after": "애프터마켓"}
+US_EXT = bool(S.get("미장_시간외", True))      # True: 미장 프리마켓·애프터마켓에도 타점 확인
+# 데이마켓(나스닥 야간 세션 · 뉴욕 21:00~04:00 = 한국 낮) 새 매수 타점 (2026-12-10 시험): 야후에 없는 이 시간 1분 시세를
+# 나스닥 사이트에서 받아 같은 규칙으로 보되, 거래가 적어 가격이 튀기 쉬워서 매수만 · 신호 점수 NIGHT_MIN점 이상만 보내요.
+# 끄려면 비밀값 ALERT_SETTINGS에 "미장_데이마켓_타점": false (시세 받기 자체를 끄려면 US_NIGHT=0)
+US_NIGHT_SIG = bool(S.get("미장_데이마켓_타점", True)) and nasdaq_us is not None and getattr(nasdaq_us, "ON", False)
+NIGHT_MIN = int(S.get("데이마켓_최소_점수", 7))
+SESS_KO = {"pre": "프리마켓", "after": "애프터마켓", "night": "데이마켓"}
+
+
+def us_night(ts):
+    """나스닥 야간 세션(뉴욕 21:00~04:00)이면서 데이마켓 타점을 켰나 — 이 세션은 다음 거래일 몫이라 그날이 거래일일 때만"""
+    if not US_NIGHT_SIG or ts < nasdaq_us.START:
+        return False
+    hm = _hm(ts, "us")[1]
+    if hm >= 1260:
+        return bool(session("us", ts + timedelta(days=1)))
+    if hm < 240:
+        return bool(session("us", ts))
+    return False
 
 
 def us_window(ts):
-    """미장 거래 구간 → (이름, 시작 분, 끝 분) · 프리 04:00~09:30 · 정규 09:30~16:00 · 애프터 16:00~20:00 (미국 동부시간, 조기 마감일은 17:00까지)"""
+    """미장 거래 구간 → (이름, 시작 분, 끝 분) · 프리 04:00~09:30 · 정규 09:30~16:00 · 애프터 16:00~20:00 (미국 동부시간, 조기 마감일은 17:00까지)
+    · 데이마켓 21:00~다음 날 04:00 은 ('night', 1260, 1680) — 자정 넘은 시각은 _wm()으로 1440을 더해 비교해요"""
     s = session("us", ts)
-    if not s:
-        return None
-    o, c = s
-    hm = _hm(ts, "us")[1]
-    if o <= hm < c:
-        return "reg", o, c
-    if US_EXT and 240 <= hm < o:
-        return "pre", 240, o
-    end = 1200 if c >= 960 else 1020
-    if US_EXT and c <= hm < end:
-        return "after", c, end
+    if s:
+        o, c = s
+        hm = _hm(ts, "us")[1]
+        if o <= hm < c:
+            return "reg", o, c
+        if US_EXT and 240 <= hm < o:
+            return "pre", 240, o
+        end = 1200 if c >= 960 else 1020
+        if US_EXT and c <= hm < end:
+            return "after", c, end
+    if us_night(ts):
+        return "night", 1260, 1680
     return None
+
+
+def _wm(ts, w):
+    """구간 안 몇 분째인지 비교할 때 쓰는 뉴욕 시각(분) — 데이마켓 자정 넘은 시각은 +1440"""
+    hm = _hm(ts, "us")[1]
+    return hm + 1440 if w and w[0] == "night" and hm < 240 else hm
 
 
 def is_open(market, now):
@@ -239,7 +268,7 @@ def calm_time(market, ts):
         w = us_window(ts)
         if not w:
             return False
-        hm = _hm(ts, market)[1]
+        hm = _wm(ts, w)
         return w[1] + 15 <= hm <= w[2] - 10
     s = session(market, ts)
     if not s:
@@ -333,13 +362,19 @@ def add_minute(m1, market):
         m1 = m1.iloc[-240:]
     else:
         loc = m1.index.tz_convert(TZ[market])
-        days = loc.date
-        m1 = m1[days == days[-1]]
-        if market == "us" and len(m1):              # 미장: 마지막 봉이 속한 구간(프리·정규·애프터)만 → 구간마다 평균 거래가(VWAP)를 따로
-            w = us_window(m1.index[-1].to_pydatetime())
-            if w:
-                hm = loc[days == days[-1]].hour * 60 + loc[days == days[-1]].minute
-                m1 = m1[(hm >= w[1]) & (hm < w[2])]
+        wn = us_window(m1.index[-1].to_pydatetime()) if market == "us" and len(m1) else None
+        if wn and wn[0] == "night":                 # 데이마켓: 뉴욕 21:00부터 (자정을 넘어도 한 구간)
+            last = loc[-1]
+            start = (last if last.hour >= 21 else last - pd.Timedelta(days=1)).normalize() + pd.Timedelta(hours=21)
+            m1 = m1[loc >= start]
+        else:
+            days = loc.date
+            m1 = m1[days == days[-1]]
+            if market == "us" and len(m1):          # 미장: 마지막 봉이 속한 구간(프리·정규·애프터)만 → 구간마다 평균 거래가(VWAP)를 따로
+                w = us_window(m1.index[-1].to_pydatetime())
+                if w:
+                    hm = loc[days == days[-1]].hour * 60 + loc[days == days[-1]].minute
+                    m1 = m1[(hm >= w[1]) & (hm < w[2])]
     if len(m1) < 30:
         return None
     df = m1.copy()
@@ -709,7 +744,7 @@ def build_message(market, category, ticker, names, side, trig, score, checks, lv
     when = trig["time"].astimezone(KST).strftime("%H:%M")
     p = lv["price"]
     why = trig["reasons"][0] + (" 외" if len(trig["reasons"]) > 1 else "")
-    where = f"{MARKET_NAME[market]} › {category} · {when} {why}"
+    where = f"{MARKET_NAME[market]} › {category} · {when} {sess_tag(market, trig['time'])}{why}"
     optional = []                         # 200자를 넘으면 아래쪽 줄부터 뺌
     if side == "buy":
         grade, passed, total, misses = stab or ("높음", 0, 0, [])
@@ -777,7 +812,8 @@ def short_messages(items, now):
     for a in items:
         word = "🔴 매수" if a["side"] == "buy" else "🔵 매도"
         dot = f" {GRADE_ICON[a['grade']]}" if a.get("grade") else ""
-        rows.append(f"{word} {a['name']} {money(a['market'], a['price'])}{dot}")
+        dm = " (데이마켓)" if isinstance(a.get("flags"), dict) and a["flags"].get("dm") else ""
+        rows.append(f"{word} {a['name']} {money(a['market'], a['price'])}{dot}{dm}")
     tail = "기준가·손절가는 앱에서 확인"
     msgs, cur = [], [head]
     for r in rows:
@@ -1175,6 +1211,14 @@ def scan_market(market, cats, now, force, state, alerts, stats, card=None, book=
     minute = fetch_many(tickers, "2d", "1m", prepost=(market == "us" and US_EXT))
     if market == "kr" and naver_kr is not None:    # 야후 국장은 15~20분 늦어서 오늘 1분봉은 네이버 실시간으로
         naver_kr.apply(minute, tickers, now, log)
+    if market == "us" and (us_window(now) or ("",))[0] == "night":   # 데이마켓: 나스닥 사이트 1분 시세를 뒤에 붙여요
+        try:
+            night = nasdaq_us.fetch(sys.modules[__name__], tickers, now)
+            for t, df in night.items():
+                minute[t] = night_join(minute.get(t), df)
+            log(f"[us] 데이마켓 시세 {len(night)}/{len(tickers)}종목")
+        except Exception as e:
+            log(f"[us] 데이마켓 시세 실패 ({type(e).__name__})")
     paused = False
     if book is not None:
         for t in tickers:
@@ -1207,6 +1251,21 @@ def scan_market(market, cats, now, force, state, alerts, stats, card=None, book=
         store_charts(market, tickers, daily, hourly, minute, now, alerts)
     except Exception as e:
         log(f"[{market}] 차트 저장 실패 ({e})")
+
+
+def night_join(base, night):
+    """야후 1분봉(전날 애프터마켓까지) 뒤에 나스닥 야간 세션 1분봉을 붙여요"""
+    if night is None or not len(night):
+        return base
+    if base is None or not len(base):
+        return night
+    b = base.copy()
+    if b.index.tz is None:
+        b.index = b.index.tz_localize("UTC")
+    n = night.copy()
+    n.index = n.index.tz_convert(b.index.tz)
+    b = b[b.index < n.index[0]]
+    return pd.concat([b, n[[c for c in b.columns if c in n.columns]]]).sort_index()
 
 
 def _pack(c, cap):
@@ -1466,8 +1525,11 @@ def check_ticker(market, t, names, category, daily, hourly, minute, now, force, 
         return
 
     tz = TZ[market]
+    night = market == "us" and (us_window(last_time) or ("",))[0] == "night"
     same_day = d.index[-1].tz_convert(tz).date() == last_time.astimezone(tz).date() \
         if d.index.tz is not None else d.index[-1].date() == last_time.astimezone(tz).date()
+    if night:                                   # 데이마켓은 다음 거래일 몫이라 오늘 일봉은 이미 끝난 날
+        same_day = False
     prev_close = float(d["Close"].iloc[-2] if same_day else d["Close"].iloc[-1])
     since = m.index[-1] - pd.Timedelta(minutes=LOOKBACK_MIN)
     lv = safe_levels(market, d, h, m, same_day)
@@ -1479,12 +1541,17 @@ def check_ticker(market, t, names, category, daily, hourly, minute, now, force, 
         earn_ok = not earn_near((card or {}).get("earn", {}).get(hid(t), []), last_time.astimezone(tz).date())
     found = False
     for side in ("buy", "sell"):
+        if night and side == "sell":            # 데이마켓은 시험이라 새 매수만 (보유 종목 손절가 · 가격 알림은 따로 봐요)
+            continue
         trig = find_trigger(m, side, since, market)
         if not trig:
             continue
         found = True
         checks = safety_checks(side, d, h, m, trig, lv, prev_close)
         score = sum(bool(ok) for _, ok in checks)
+        if night and score < NIGHT_MIN:
+            log(f"{t}: 데이마켓 매수 타점 {score}/10 · 데이마켓은 {NIGHT_MIN}점 이상만 → 안 보냄")
+            continue
         key = f"tajum|{hid(t)}|{side}"          # 카톡 (시안님 설정)
         akey = f"app|{hid(t)}|{side}"           # 앱 (사용자마다 설정이 달라서 후보를 넓게 저장)
         word = "매수" if side == "buy" else "매도"
@@ -1501,6 +1568,8 @@ def check_ticker(market, t, names, category, daily, hourly, minute, now, force, 
             m_ok = (st_ != "down") if (st_ and guard_on(market, "시장_필터")) else mkt_ok
             gf = guard_flags(d, lv["price"], m_ok, earn_ok)
             flags = {**gf, "성적": bool(card_ok), **add}
+            if night:
+                flags["dm"] = True                  # 앱: '데이마켓' 표시
             stab = stability(market, gf, card_ok, card_why, paused)
             if GRADE_RANK[stab[0]] < GRADE_RANK[MIN_GRADE]:
                 blocked.append(f"점검 {stab[0]} (설정한 최소 {MIN_GRADE})")
@@ -1575,7 +1644,7 @@ def app_item(a):
                    stop=float(lv["stop"]), sell=float(lv["sell"]), qty=qty, loss=round(float(loss), 4),
                    trail=float(tick_round(market, TRAIL_ATR * lv["atr"])), half=guard_on(market, "반_매도"),
                    hist=a.get("hist"))
-        push = {"title": f"🔴 매수 · {title}",
+        push = {"title": f"🔴 매수 · {title}" + (" (데이마켓)" if isinstance(flags, dict) and flags.get("dm") else ""),
                 "body": f"점검 {grade} {passed}/{total} · 매수 {money(market, lv['buy'])} · 손절 {money(market, lv['stop'])}"
                         + (f"\n{a['xlines'][0]}" if a.get("xlines") else "")}
     else:
