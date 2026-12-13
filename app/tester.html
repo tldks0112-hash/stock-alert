@@ -43,7 +43,7 @@
   <div class="card">
     <h2>참여 방법 (3분)</h2>
     <ol class="steps">
-      <li><b>테스터 그룹 가입하기</b>아래 버튼으로 '타점노트 테스터' 구글 그룹에 들어가 <b style="display:inline;font-size:15px">그룹 가입</b>을 눌러 주세요. 이메일을 따로 보내 주실 필요 없어요.
+      <li><b>테스터 그룹 가입하기</b>아래 버튼으로 타점노트 테스터 구글 그룹(tajeom-tester)에 들어가 <b style="display:inline;font-size:15px">그룹 가입</b>을 눌러 주세요. '권한이 없습니다'라는 글이 함께 보여도 괜찮아요. 글 목록만 닫아 둔 거라, 구글에 로그인한 뒤 그룹 가입 버튼을 누르면 돼요. 이메일을 따로 보내 주실 필요 없어요.
         <p class="warn">휴대폰 <b style="display:inline;font-size:14px">플레이 스토어에 로그인된 구글 계정</b>으로 가입해 주세요. 다른 계정으로 가입하면 테스터로 잡히지 않아요.</p>
         <a id="group" class="btn off" href="#">테스터 그룹은 곧 열려요</a></li>
       <li><b>테스트 참여 누르기</b>같은 구글 계정으로 아래 버튼을 열고 <b style="display:inline;font-size:15px">테스터 되기</b>를 눌러 주세요.
@@ -75,7 +75,7 @@
 </main>
 <script>
   // 구글 그룹을 만들면 GROUP에 주소를, 비공개 테스트가 열리면 OPEN을 true로 바꾸면 돼요
-  var GROUP = 'https://groups.google.com/g/tajeom-testers';
+  var GROUP = 'https://groups.google.com/g/tajeom-tester';
   var PKG = 'io.github.tldks0112_hash.twa';
   var OPEN = false; // 비공개 테스트 출시 뒤 true
   function on(id, url, label) { var a = document.getElementById(id); if (!a || !url) return; a.href = url; a.className = a.className.replace(' off', ''); a.textContent = label; a.target = '_blank'; a.rel = 'noopener'; }
