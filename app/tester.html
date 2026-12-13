@@ -25,45 +25,75 @@
   details:first-of-type { border-top: 0; }
   summary { font-weight: 600; cursor: pointer; }
   a { color: #2B6CDF; }
+  .btn.ghost { background: #fff; color: #191F28; border: 1.5px solid #191F28; width: 100%; font: inherit; font-weight: 700; cursor: pointer; }
+  ol.steps .btn { margin-top: 10px; }
+  .note { background: #F2F4F6; border-radius: 10px; padding: 12px 14px; font-size: 14px; color: #4E5968; margin: 6px 0 0; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #101215; color: #E9ECEF; } .card { background: #1B1E23; } p, li { color: #C9CDD2; } ol.steps li b, h1, h2 { color: #F2F4F6; }
+    ol.steps li::before { background: #F2F4F6; color: #101215; } .btn { background: #F2F4F6; color: #101215; } .btn.ghost { background: transparent; color: #F2F4F6; border-color: #F2F4F6; }
+    .btn.off { background: #2C3036; color: #8B95A1; } .warn { background: #3A2224; color: #FFB4B0; } .note { background: #22262B; color: #B0B8C1; } details { border-color: #2C3036; } a { color: #7FB0FF; } .sub { color: #8B95A1; }
+  }
 </style>
 </head>
 <body>
 <main>
-  <h1>타점노트 베타 테스터 모집</h1>
-  <p class="sub">국장·미장·코인 매수·매도 타점을 알려 주는 앱이에요. 구글 플레이 출시 전 <b>비공개 테스트</b>에 함께해 주세요. 무료이고, 결제는 없어요.</p>
+  <h1>타점노트 안드로이드 테스터 모집</h1>
+  <p class="sub">국장·미장·코인 매수·매도 타점을 알려 주는 앱이에요. 구글 플레이 정식 출시 전 <b>비공개 테스트</b>에 함께해 주세요. 무료이고, 결제나 회원가입은 없어요.</p>
 
   <div class="card">
-    <h2>참여 방법 (5분)</h2>
+    <h2>참여 방법 (3분)</h2>
     <ol class="steps">
-      <li><b>구글 계정 알려 주기</b>플레이 스토어에 로그인된 Gmail 주소를 알려 주세요. 그 계정을 테스터로 등록해 드려요.</li>
-      <li><b>참여 링크 열기</b>아래 버튼을 눌러 <b style="display:inline;font-size:15px">테스터 되기</b>를 눌러 주세요.
-        <p class="warn">꼭 1번에서 알려 준 계정으로 로그인한 상태에서 눌러 주세요. 회사 계정 등 다른 계정으로 누르면 참여가 잡히지 않아요.</p></li>
-      <li><b>플레이 스토어에서 설치</b>참여한 뒤 나오는 링크나 플레이 스토어에서 '타점노트'를 설치해요.</li>
-      <li><b>14일 동안 지우지 않기</b>구글 규칙상 테스터 12명이 14일 동안 계속 참여해야 정식 출시할 수 있어요. 하루 한 번 열어 봐 주시면 큰 도움이 돼요.</li>
-      <li><b>의견 남기기</b>앱 설정 → <b style="display:inline;font-size:15px">의견 보내기</b>로 불편한 점이나 바라는 기능을 알려 주세요.</li>
+      <li><b>테스터 그룹 가입하기</b>아래 버튼으로 '타점노트 테스터' 구글 그룹에 들어가 <b style="display:inline;font-size:15px">그룹 가입</b>을 눌러 주세요. 이메일을 따로 보내 주실 필요 없어요.
+        <p class="warn">휴대폰 <b style="display:inline;font-size:14px">플레이 스토어에 로그인된 구글 계정</b>으로 가입해 주세요. 다른 계정으로 가입하면 테스터로 잡히지 않아요.</p>
+        <a id="group" class="btn off" href="#">테스터 그룹은 곧 열려요</a></li>
+      <li><b>테스트 참여 누르기</b>같은 구글 계정으로 아래 버튼을 열고 <b style="display:inline;font-size:15px">테스터 되기</b>를 눌러 주세요.
+        <a id="join" class="btn off" href="#">참여 링크는 곧 열려요</a></li>
+      <li><b>플레이 스토어에서 설치</b>참여한 뒤 나오는 링크나 플레이 스토어에서 '타점노트'를 설치해요.
+        <a id="store" class="btn off ghost" href="#">플레이 스토어에서 보기</a></li>
+      <li><b>14일 동안 지우지 않기</b>구글 규칙상 테스터 12명 이상이 14일 동안 계속 참여해야 정식 출시할 수 있어요. 한 명만 빠져도 14일을 처음부터 다시 세야 해서, 하루 한 번 열어 봐 주시면 큰 도움이 돼요.</li>
+      <li><b>의견 남기기</b>앱 설정 → <b style="display:inline;font-size:15px">의견 보내기</b>, 또는 화면 곳곳의 👍 / 👎 로 불편한 점이나 바라는 기능을 알려 주세요.</li>
     </ol>
-    <a id="join" class="btn off" href="#">참여 링크는 곧 열려요</a>
-    <a id="store" class="btn off" href="#" style="background:#fff;color:#191F28;border:1.5px solid #191F28">플레이 스토어에서 보기</a>
+    <p id="state" class="note">지금은 구글 개발자 확인을 기다리는 중이에요. 그룹에 먼저 가입해 두시면, 테스트가 열리는 날 2번 링크만 누르면 돼요.</p>
+  </div>
+
+  <div class="card">
+    <h2>친구에게도 알려 주세요</h2>
+    <p>안드로이드 폰을 쓰는 친구나 가족에게 이 페이지를 보내 주세요. 테스터가 많을수록 출시가 빨라져요.</p>
+    <button id="share" class="btn ghost" type="button">이 페이지 공유하기</button>
   </div>
 
   <div class="card">
     <h2>자주 묻는 질문</h2>
-    <details><summary>아이폰도 되나요?</summary><p>지금 비공개 테스트는 안드로이드만 돼요. 아이폰은 Safari에서 <a href="./">웹 앱</a>을 열고 '홈 화면에 추가'로 쓸 수 있어요.</p></details>
-    <details><summary>참여했는데 테스터로 안 잡혀요</summary><p>대부분 다른 구글 계정으로 링크를 누른 경우예요. 플레이 스토어 앱 오른쪽 위 프로필에서 등록한 계정으로 바꾼 뒤 링크를 다시 눌러 주세요.</p></details>
-    <details><summary>개인정보를 가져가나요?</summary><p>회원가입이 없고 이름·전화번호를 받지 않아요. 자세한 내용은 <a href="privacy.html">개인정보처리방침</a>을 봐 주세요.</p></details>
-    <details><summary>투자 조언인가요?</summary><p>아니에요. 정해진 규칙으로 계산한 참고 정보이며 투자자문이나 매매 권유가 아니에요. 투자 판단과 책임은 본인에게 있어요.</p></details>
-    <details><summary>중간에 그만두고 싶어요</summary><p>앱을 지우고, 참여 링크 페이지에서 '테스트 그만두기'를 누르면 돼요. 14일을 채워 주시면 출시에 큰 도움이 돼요.</p></details>
+    <details><summary>아이폰도 되나요?</summary><p>비공개 테스트는 안드로이드만 돼요. 아이폰은 Safari에서 <a href="./">웹 앱</a>을 열고 '홈 화면에 추가'로 지금처럼 쓸 수 있어요.</p></details>
+    <details><summary>참여했는데 테스터로 안 잡혀요</summary><p>대부분 다른 구글 계정으로 그룹에 가입했거나 링크를 누른 경우예요. 플레이 스토어 앱 오른쪽 위 프로필에서 계정을 확인하고, 그 계정으로 1·2번을 다시 해 주세요.</p></details>
+    <details><summary>제 이메일이 다른 사람에게 보이나요?</summary><p>아니요. 그룹 회원 목록과 대화는 그룹 관리자(타점노트 운영자)만 볼 수 있게 해 뒀어요. 운영자는 이 목록을 플레이 테스트 등록에만 쓰고, 정식 출시 뒤 그룹을 정리해요. 그룹 메일은 보내지 않아요.</p></details>
+    <details><summary>개인정보를 가져가나요?</summary><p>앱은 회원가입이 없고 이름·전화번호를 받지 않아요. 자세한 내용은 <a href="privacy.html">개인정보처리방침</a>을 봐 주세요.</p></details>
+    <details><summary>투자 조언인가요?</summary><p>아니에요. 정해진 규칙으로 계산한 참고 정보이며 투자자문이나 매매 권유가 아니에요. 투자 판단과 책임은 본인에게 있고, 원금 손실이 날 수 있어요.</p></details>
+    <details><summary>중간에 그만두고 싶어요</summary><p>앱을 지우고, 2번 참여 링크 페이지에서 '테스트 그만두기'를 누른 뒤 그룹에서 나가면 돼요. 14일을 채워 주시면 출시에 큰 도움이 돼요.</p></details>
   </div>
   <p class="sub" style="margin-top:18px"><a href="./">타점노트 웹으로 열기</a> · <a href="privacy.html">개인정보처리방침</a></p>
 </main>
 <script>
-  // 비공개 테스트가 열리면 아래 두 주소만 채우면 돼요
-  var JOIN = '';   // 예: https://play.google.com/apps/testing/패키지이름
-  var STORE = '';  // 예: https://play.google.com/store/apps/details?id=패키지이름
-  function on(id, url, label) { var a = document.getElementById(id); if (url) { a.href = url; a.className = a.className.replace(' off', ''); a.textContent = label; a.target = '_blank'; a.rel = 'noopener'; } }
-  on('join', JOIN, '테스터 되기 (참여 링크)');
-  on('store', STORE, '플레이 스토어에서 설치');
-  if (!STORE) document.getElementById('store').style.display = 'none';
+  // 구글 그룹을 만들면 GROUP에 주소를, 비공개 테스트가 열리면 OPEN을 true로 바꾸면 돼요
+  var GROUP = '';   // 예: https://groups.google.com/g/tajeomnote-testers
+  var PKG = 'io.github.tldks0112_hash.twa';
+  var OPEN = false; // 비공개 테스트 출시 뒤 true
+  function on(id, url, label) { var a = document.getElementById(id); if (!a || !url) return; a.href = url; a.className = a.className.replace(' off', ''); a.textContent = label; a.target = '_blank'; a.rel = 'noopener'; }
+  on('group', GROUP, '테스터 그룹 가입하기');
+  if (OPEN) {
+    on('join', 'https://play.google.com/apps/testing/' + PKG, '테스터 되기 (참여 링크)');
+    on('store', 'https://play.google.com/store/apps/details?id=' + PKG, '플레이 스토어에서 설치');
+    document.getElementById('state').textContent = '비공개 테스트가 열렸어요. 1 → 2 → 3번 순서로 해 주세요.';
+  } else {
+    document.getElementById('store').style.display = 'none';
+    if (!GROUP) document.getElementById('state').textContent = '테스터 그룹을 준비하고 있어요. 곧 1번 버튼이 열려요.';
+  }
+  document.getElementById('share').addEventListener('click', function () {
+    var u = location.href.split('#')[0], t = '타점노트 안드로이드 테스터를 모집해요. 3분이면 참여할 수 있어요.';
+    if (navigator.share) { navigator.share({ title: '타점노트 테스터 모집', text: t, url: u }).catch(function () {}); return; }
+    try { navigator.clipboard.writeText(t + ' ' + u).then(function () { alertBox('주소를 복사했어요. 카톡에 붙여 넣어 보내 주세요.'); }); } catch (e) { alertBox(u); }
+  });
+  function alertBox(msg) { var p = document.createElement('p'); p.className = 'note'; p.textContent = msg; document.getElementById('share').after(p); setTimeout(function () { p.remove(); }, 4000); }
 </script>
 </body>
 </html>

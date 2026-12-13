@@ -2021,6 +2021,20 @@
     return i < 0 ? Math.min(xs.length, seen ? xs.length : 1) : i;
   }
   function markSeen() { if (S.ann && S.ann.length) store.set(K.nseen, S.ann[0].id); }
+  // 구글 플레이 비공개 테스트 테스터 모집 (안드로이드 · 플레이 앱으로 연 사람은 이미 테스터라 빼요)
+  var IS_TWA = (function () { try { return localStorage.getItem('tn_twa') === '1'; } catch (_) { return false; } })();
+  function testerUrl() { return appUrl() + 'tester.html'; }
+  function testerBar() {
+    if (IS_TWA || !isAndroid || store.get('tn_tester_x', false)) return '';
+    return '<div class="annbar tester"><a href="' + esc(testerUrl()) + '" target="_blank" rel="noopener"><b>📱 테스터 모집</b><span>플레이 스토어 출시를 도와주세요 · 3분</span></a><button class="x" data-act="testerx" aria-label="테스터 모집 닫기">' + ICON.x + '</button></div>';
+  }
+  function testerCard() {
+    if (IS_TWA) return '';
+    return '<section class="card tester"><h2>📱 안드로이드 테스터 모집</h2>' +
+      '<p class="small" style="margin:4px 0 10px">구글 플레이에 정식으로 올리려면 테스터 12명이 14일 동안 써 봐야 해요. ' + (isAndroid ? '안드로이드 폰이면 함께해 주세요. 구글 그룹에 가입만 하면 돼요.' : '안드로이드 폰을 쓰는 가족이나 친구에게 보내 주세요.') + '</p>' +
+      '<div class="two">' + (isAndroid ? '<a class="btn" href="' + esc(testerUrl()) + '" target="_blank" rel="noopener">참여 방법 보기</a>' : '') +
+      '<button class="btn' + (isAndroid ? ' ghost' : '') + '" data-act="testershare">모집 링크 보내기</button></div></section>';
+  }
   function annBar() {
     var n = unread();
     if (!n) return '';
@@ -2513,7 +2527,7 @@
     return top('<h1 class="ltitle brand">타점노트<span class="tag">무료 베타</span></h1>',
       '<span style="display:flex"><button class="icon-btn" data-act="refresh" aria-label="새로고침">' + ICON.refresh + '</button><a class="icon-btn" href="#/settings" aria-label="알림 설정">' + ICON.bell + '</a></span>',
       '<p class="notice">' + topNotice() + '</p>' + demoBar() + (S.offline ? '<p class="warn" style="margin:0 0 10px">인터넷에 연결되지 않았어요. 마지막으로 받은 내용을 보여 드려요.</p>' : '') + '<div class="tabs" role="group" aria-label="시장">' + tabs + '</div>' + hoursLine(pf)) +
-      '<main class="page">' + annBar() + headCard(f) + mctxCard(f && f.mctx, S.tab) + '<div class="row-head"><h1>최근 타점 <span>' + (function () { var n = groupAlerts(items).length; return n === items.length ? items.length + '건' : n + '종목 · ' + items.length + '건'; })() + '</span></h1><span class="small">' + esc(status) + '</span></div>' + noBuyNote(f, pf, mine) + body +
+      '<main class="page">' + annBar() + testerBar() + headCard(f) + mctxCard(f && f.mctx, S.tab) + '<div class="row-head"><h1>최근 타점 <span>' + (function () { var n = groupAlerts(items).length; return n === items.length ? items.length + '건' : n + '종목 · ' + items.length + '건'; })() + '</span></h1><span class="small">' + esc(status) + '</span></div>' + noBuyNote(f, pf, mine) + body +
       (function () { var sm = f && S.tab === 'all' && !S.error ? recapCard(f.recap) + briefCard(f.brief) + moversCard(f.movers, f.hilo) : ''; return sm ? '<h2 class="grp" style="margin-top:8px">오늘 시장</h2>' + sm : ''; })() +
       '<p class="foot-note">안전 점검은 시장 추세·종목 추세·눌림·변동성·실적 발표·과거 성적 6가지에, 경제 일정·수급·가짜 돌파·레버리지 보호 장치를 더해요. 최근 3일 알림만 보여요.</p></main>' + menu('home');
   }
@@ -3142,7 +3156,7 @@
       sw('brief', p.brief, '아침 브리핑', '매일 아침 8시쯤 밤사이 시장 요약 (일요일 쉼)') +
       (mk.indexOf('kr') >= 0 ? sw('recap', p.recap, '점심 · 마감 요약', '국장 여는 날 12:30쯤, 15:40쯤 한 줄 요약') : '') + sw('wallst', p.wallst, '월가 픽 새 공시', '미국 큰 기관의 새 보유 공시(13F)가 올라오면 알려 드려요') + sw('hilo', p.hilo !== false, '1년 신고가 · 신저가', '주요 종목이 1년 중 가장 높거나 낮은 가격을 찍으면 시장별로 한 번에 알려 드려요') + '</div></details>';
       })() +
-      shareAppCard() +
+      testerCard() + shareAppCard() +
       accountCard() +
       '<section class="card"><h2>화면 테마</h2><div class="seg seg3" style="margin:10px 0 0">' + [['auto', '자동'], ['light', '밝게'], ['dark', '어둡게']].map(function (q) {
         var on = store.get(K.theme, 'auto') === q[0];
@@ -3477,6 +3491,13 @@
         } else if (r === 'wait') toast('조금 전에 요청했어요. 잠시 뒤 다시 해 주세요');
         else toast('이 계정은 증권사 연동이 없어요');
       }).catch(function () { toast('요청하지 못했어요. 잠시 뒤 다시 해 주세요'); });
+    },
+    testerx: function () { store.set('tn_tester_x', true); render(); toast('설정 → 안드로이드 테스터 모집에서 다시 볼 수 있어요'); },
+    testershare: function (t) {
+      var u = testerUrl(), txt = '타점노트 안드로이드 테스터를 모집해요. 구글 그룹에 가입만 하면 되고 3분이면 끝나요. (무료)';
+      var copyIt = function () { try { navigator.clipboard.writeText(txt + '\n' + u).then(function () { copied(t, '복사했어요'); toast('링크를 복사했어요. 카톡에 붙여 넣어 보내 주세요', { kind: 'ok' }); }, function () { toast('길게 눌러 직접 복사해 주세요'); }); } catch (_) { toast('길게 눌러 직접 복사해 주세요'); } };
+      if (navigator.share) navigator.share({ title: '타점노트 테스터 모집', text: txt, url: u }).catch(function (e) { if (!e || e.name !== 'AbortError') copyIt(); });
+      else copyIt();
     },
     lshare: function (t) {
       var u = shareUrl(), txt = '타점노트 · 국장·미장·코인 매수·매도 타점 알림 (무료 베타)\n링크를 열면 바로 휴대폰에 설치할 수 있어요.';
