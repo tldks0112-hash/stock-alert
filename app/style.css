@@ -1226,3 +1226,22 @@ html[data-theme="dark"] .aiintro .aiic { background: #24233F; color: #A5A4FF; }
 .aileft.none { color: var(--low); background: var(--low-bg); }
 .aileft:empty { display: none; }
 .aifoot { margin: 2px 4px 0; font-size: 12px; color: var(--mut); line-height: 1.55; }
+
+/* AI 해설 · 아침 AI 요약 · 답 속 종목 · 개발자 AI 현황 */
+.ainote { background: var(--soft); border-radius: 12px; padding: 10px 12px; margin: 0 0 10px; }
+.ainote p { margin: 0; font-size: 15px; line-height: 1.65; color: var(--ink); }
+.ainote .ainote-wait { display: flex; align-items: center; gap: 8px; color: var(--mut); font-size: 14px; }
+.ainote-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--mut); }
+.ainote-f button { border: 0; background: transparent; color: var(--mut); font-size: 12px; text-decoration: underline; padding: 6px 2px; min-height: 32px; cursor: pointer; }
+.ainote-f button:disabled { text-decoration: none; cursor: default; }
+.aicard .sub-h { margin: 4px 0 8px; }
+.aidig { background: var(--soft); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+.aidig-h { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.aidig-h svg { width: 16px; height: 16px; color: #5E5CE6; }
+.aidig-h small { color: var(--mut); font-size: 12px; margin-left: auto; }
+.aidig p { margin: 6px 0 0; font-size: 14px; line-height: 1.65; color: var(--ink); }
+.aitks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.aitk { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 10px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); color: var(--ink2); font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.aibad { border-top: 1px solid var(--line); padding: 8px 0; }
+.aibad p { margin: 4px 0; font-size: 14px; line-height: 1.55; }
+.aibad details summary { font-size: 13px; color: var(--sub); cursor: pointer; padding: 4px 0; }

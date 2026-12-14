@@ -835,7 +835,7 @@
       ' <button class="x" data-act="recaphide" aria-label="요약 닫기">' + ICON.x + '</button></span></div>' +
       '<div class="idx">' + idx + '</div>' + rows.join('') + (mv ? '<div class="mvs" style="margin-top:6px">' + mv + '</div>' : '') + '</section>';
   }
-  function briefCard(b) {
+  function briefCard(b, dig) {
     if (!b || !b.day) return '';
     var age = (Date.now() - new Date(b.at).getTime()) / 36e5;
     if (!(age < 20) || store.get(K.briefHide, '') === b.day) return '';
@@ -852,7 +852,12 @@
     if (b.earn && b.earn.length) rows.push('<div class="line"><span>실적 예정</span><b style="text-align:right">' + b.earn.slice(0, 4).map(function (e) { return esc(e.name) + ' ' + e.day.slice(5).replace('-', '/'); }).join(', ') + '</b></div>');
     return '<section class="card brief"><div class="line"><h2>☀️ 아침 브리핑</h2><span class="small">' + kst(d, { month: 'numeric', day: 'numeric' }).replace(/\.\s*/g, '/').replace(/\/$/, '') + '(' + wd + ') ' + hm(b.at) +
       ' <button class="x" data-act="briefhide" aria-label="오늘 브리핑 닫기">' + ICON.x + '</button></span></div>' +
-      (idx ? '<div class="idx">' + idx + '</div>' : '') + rows.join('') + '</section>';
+      (idx ? '<div class="idx">' + idx + '</div>' : '') + digHtml(dig, b.day) + rows.join('') + '</section>';
+  }
+  function digHtml(dig, day) {            // 아침 브리핑 안 AI 요약 3줄
+    if (!dig || !dig.text || dig.day !== day) return '';
+    return '<div class="aidig"><div class="aidig-h">' + ICON.spark + '<b>AI 요약</b><small>' + hm(dig.at) + '</small></div><p>' + esc(dig.text).replace(/\n/g, '<br>') + '</p>' +
+      '<div class="ainote-f"><span>AI가 앱 데이터로 쓴 요약이라 틀릴 수 있어요</span><button type="button" data-act="digrep"' + (S.digRep === dig.at ? ' disabled' : '') + '>' + (S.digRep === dig.at ? '신고했어요' : '신고') + '</button></div></div>';
   }
 
 
@@ -2179,7 +2184,15 @@
     if (m.r === 'e') return '<div class="aimsg a err" role="alert"><p>' + esc(AI_ERR[m.code] || AI_ERR.fail) + '</p>' +
       (AI_RETRY[m.code] && last ? '<button type="button" class="btn ghost sm" data-act="airetry" data-v="' + i + '">다시 묻기</button>' : '') + '</div>';
     var meta = (m.at ? hm(m.at) + ' 기준' : '') + (m.used && m.used.length ? ' · 참고: ' + m.used.slice(0, 4).join(' · ') : '');
-    return '<div class="aimsg a"><div class="aitext">' + aiFmt(m.a) + '</div>' + (meta ? '<p class="aimeta">' + esc(meta) + '</p>' : '') +
+    var A = aiState(), tk = (m.yts || []).map(function (y) {
+      var al = ((S.feed && S.feed.alerts) || []).filter(function (x) { return x.yt === y.yt; })[0];
+      var hd = holds().filter(function (h) { return h.yt === y.yt; })[0], o = [];
+      if (al) o.push('<a class="aitk" href="#/alert/' + esc(al.id) + '">📈 ' + esc(y.name) + ' 알림 보기</a>');
+      else if (hd) o.push('<button type="button" class="aitk" data-act="aihold" data-v="' + esc(hd.id) + '">📊 ' + esc(y.name) + ' 보유 분석</button>');
+      if (A.yt !== y.yt) o.push('<button type="button" class="aitk" data-act="aiyt" data-yt="' + esc(y.yt) + '" data-name="' + esc(y.name) + '" data-m="' + esc(y.market || '') + '">💬 ' + esc(y.name) + '만 이어서 묻기</button>');
+      return o.join('');
+    }).join('');
+    return '<div class="aimsg a"><div class="aitext">' + aiFmt(m.a) + '</div>' + (meta ? '<p class="aimeta">' + esc(meta) + '</p>' : '') + (tk ? '<div class="aitks">' + tk + '</div>' : '') +
       '<div class="airate">' +
       '<button type="button" data-act="airate" data-id="' + esc(m.id) + '" data-v="1" aria-pressed="' + (m.rate === 1) + '" class="' + (m.rate === 1 ? 'on' : '') + '" aria-label="도움이 됐어요">👍</button>' +
       '<button type="button" data-act="airate" data-id="' + esc(m.id) + '" data-v="-1" aria-pressed="' + (m.rate === -1) + '" class="' + (m.rate === -1 ? 'on' : '') + '" aria-label="아쉬워요">👎</button>' +
@@ -2232,7 +2245,7 @@
     }, 12000);
     aiPost({ act: 'ask', code: code(), dev: aiDev(), q: q, yt: A.yt || undefined, avg: held ? held.avg : undefined, h: hist }, 110000)
       .then(function (j) {
-        if (j && j.ok) A.msgs.push({ r: 'a', id: j.id, a: j.a, at: j.at, used: j.used || [], q: q });
+        if (j && j.ok) A.msgs.push({ r: 'a', id: j.id, a: j.a, at: j.at, used: j.used || [], yts: (j.yts || []).slice(0, 2), q: q });
         else A.msgs.push({ r: 'e', code: (j && j.error) || 'fail', q: q });
         if (j && j.max) { A.left = j.left; A.max = j.max; }
       }).catch(function (e) { A.msgs.push({ r: 'e', code: e && e.name === 'AbortError' ? 'slow' : 'net', q: q }); })
@@ -2243,14 +2256,34 @@
     if (!LIVE) return '';
     return '<a class="aibar" href="#/ai">' + ICON.spark + '<span><b>AI에게 묻기</b><small>오늘 시장·종목 상황을 쉬운 말로 물어보세요</small></span><i class="go" aria-hidden="true">›</i></a>';
   }
-  function aiCard(a) {                    // 타점 상세 화면: 이 종목 물어보기
+  function noteHtml(id) {
+    var st = (S.aiNote || {})[id];
+    if (st && st.err) return '<div class="ainote" id="ainote-' + id + '" hidden></div>';
+    if (!st || !st.a) return '<div class="ainote" id="ainote-' + id + '"><p class="small ainote-wait"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>AI 해설을 만들고 있어요…</p></div>';
+    return '<div class="ainote" id="ainote-' + id + '"><p>' + esc(st.a) + '</p><div class="ainote-f"><span>AI 해설 · 틀릴 수 있어요</span>' +
+      '<button type="button" data-act="noterep" data-id="' + id + '"' + (st.rep ? ' disabled' : '') + '>' + (st.rep ? '신고했어요' : '신고') + '</button></div></div>';
+  }
+  function loadNote(id) {
+    S.aiNote = S.aiNote || {};
+    if (S.aiNote[id]) return;
+    S.aiNote[id] = { loading: true };
+    aiPost({ act: 'note', code: code(), dev: aiDev(), id: id }, 45000).then(function (j) {
+      S.aiNote[id] = j && j.ok && j.a ? { a: j.a, at: j.at } : { err: (j && j.error) || 'fail' };
+    }).catch(function () { S.aiNote[id] = { err: 'net' }; }).then(function () {
+      var el = document.getElementById('ainote-' + id); if (el) el.outerHTML = noteHtml(id);
+    });
+  }
+  function aiCard(a) {                    // 타점 상세 화면: AI 해설 + 이 종목 물어보기
     if (!LIVE || !a || !a.yt) return '';
-    var nm = a.name || a.yt;
+    var nm = a.name || a.yt, fresh = a.id && Date.now() - new Date(a.created_at).getTime() < 7 * 864e5;
+    if (fresh) setTimeout(function () { loadNote(a.id); }, 0);
     var Q = [nm + ' 지금 어디쯤이에요?', '이 알림 왜 떴는지 쉽게 알려 줘', nm + ' 최근 뉴스 정리해 줘'];
-    return '<section class="card aicard"><h2>' + ICON.spark + 'AI에게 이 종목 묻기</h2><p class="small" style="margin:0 0 8px">알림·지금 가격·뉴스 제목을 같이 읽고 설명해 드려요.</p><div class="aichips">' +
+    return '<section class="card aicard"><h2>' + ICON.spark + (fresh ? 'AI 해설' : 'AI에게 이 종목 묻기') + '</h2>' + (fresh ? noteHtml(a.id) : '<p class="small" style="margin:0 0 8px">알림·지금 가격·뉴스 제목을 같이 읽고 설명해 드려요.</p>') +
+      '<h3 class="sub-h">더 물어보기</h3><div class="aichips">' +
       Q.map(function (q) { return '<button type="button" data-act="aigo" data-yt="' + esc(a.yt) + '" data-name="' + esc(nm) + '" data-m="' + esc(a.market || '') + '" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') +
       '<button type="button" data-act="aigo" data-yt="' + esc(a.yt) + '" data-name="' + esc(nm) + '" data-m="' + esc(a.market || '') + '">직접 물어보기</button></div></section>';
   }
+
 
   // ---------- 개발자 통계 (숨은 화면 #/dev) ----------
   // 이 휴대폰에서 만든 무작위 열쇠는 휴대폰에만 있고, 서버에는 열쇠의 지문(SHA-256)만 등록해요.
@@ -2275,6 +2308,37 @@
     S.devfb = { loading: true };
     rpc('app_dev_feedback', { p_key: k }).then(function (d) { S.devfb = { data: d }; }).catch(function () { S.devfb = { err: true }; })
       .then(function () { if (/dev/.test(location.hash)) render(); });
+  }
+  function loadDevAi() {
+    var k = devKey();
+    if (!LIVE || !k || S.devai) return;
+    S.devai = { loading: true };
+    rpc('app_dev_ai', { p_key: k }).then(function (d) { S.devai = { data: d }; }).catch(function () { S.devai = { err: true }; })
+      .then(function () { if (/dev/.test(location.hash)) render(); });
+  }
+  function devAI() {
+    loadDevAi();
+    var D = S.devai && S.devai.data;
+    if (!D) return '<section class="card"><h2>AI에게 묻기</h2><p class="small" style="margin:0">' + (S.devai && S.devai.err ? '불러오지 못했어요' : '불러오는 중…') + '</p></section>';
+    var T = D.today || {}, R = D.rated || {}, N = D.notes || {}, G = D.digest, C = D.cfg || {};
+    var line = function (k, v) { return '<div class="line"><span>' + k + '</span><b>' + v + '</b></div>'; };
+    var obj = function (o) { var ks = Object.keys(o || {}); return ks.length ? ks.map(function (k) { return esc(k) + ' ' + o[k]; }).join(' · ') : '-'; };
+    var days = (D.days || []).map(function (x) { return line(esc(x.day), '답 ' + x.ok + ' · 실패 ' + x.fail + ' · 기기 ' + x.devs); }).join('');
+    var bad = (D.bad || []).map(function (b) {
+      return '<div class="aibad"><div class="line"><span class="small">' + esc(new Date(b.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })) + (b.yt ? ' · ' + esc(b.yt) : '') + '</span><b>' + (b.report ? '🚩 신고' : '') + (b.rate === -1 ? ' 👎' : '') + '</b></div>' +
+        '<p><b>질문</b> ' + esc(b.q) + '</p><details><summary>AI 답 보기</summary><p>' + esc(b.a || '(답 없음)').replace(/\n/g, '<br>') + '</p></details>' + (b.note ? '<p class="small">메모: ' + esc(b.note) + '</p>' : '') + '</div>';
+    }).join('') || '<p class="small" style="margin:0">아쉬운 답이나 신고가 아직 없어요</p>';
+    return '<section class="card"><h2>AI에게 묻기 <small class="small">오늘 · 한국 시각</small></h2><div class="devnums">' +
+        '<div><span>질문</span><b>' + (T.asked || 0) + '</b><em>답 ' + (T.ok || 0) + ' · 실패 ' + (T.fail || 0) + '</em></div>' +
+        '<div><span>쓴 기기</span><b>' + (T.devs || 0) + '</b><em>기기당 하루 ' + (C.per_dev || 10) + '번</em></div>' +
+        '<div><span>평균 답 시간</span><b>' + (T.avg_ms ? (T.avg_ms / 1000).toFixed(1) + '초' : '-') + '</b><em>가장 늦은 ' + (T.max_ms ? (T.max_ms / 1000).toFixed(1) + '초' : '-') + '</em></div>' +
+        '<div><span>7일 평가</span><b>' + (R.up || 0) + ' / ' + (R.down || 0) + '</b><em>👍 / 👎 · 신고 ' + (R.report || 0) + '</em></div></div>' +
+        '<h3 class="sub-h">최근 7일</h3>' + (days || '<p class="small" style="margin:0">아직 질문이 없어요</p>') +
+        line('쓴 모델 (7일)', obj(D.models)) + line('실패 이유 (7일)', obj(D.errs)) +
+        line('알림 해설', '오늘 ' + (N.today || 0) + ' · 전체 ' + (N.total || 0) + ' · 신고 ' + (N.report || 0)) +
+        (G ? '<h3 class="sub-h">아침 AI 요약 <small class="small">' + esc(G.day || '') + ' ' + (G.at ? hm(G.at) : '') + '</small></h3><p class="small" style="margin:0;line-height:1.6">' + esc(G.text || '').replace(/\n/g, '<br>') + '</p>' : '') +
+        '<h3 class="sub-h">아쉬운 답 · 신고 <small class="small">최근 30일</small></h3>' + bad +
+        (C.extra ? '<h3 class="sub-h">덧붙인 AI 규칙</h3><p class="small" style="margin:0;line-height:1.6">' + esc(C.extra).replace(/\n/g, '<br>') + '</p>' : '') + '</section>';
   }
   function devFeedback() {
     var F = S.devfb && S.devfb.data;
@@ -2416,7 +2480,7 @@
           '<div><span>보유·관심 종목</span><b>' + (H.tickers || 0) + '</b><em>7일 새 +' + (H.new7 || 0) + '</em></div>' +
           '<div><span>엔진</span><b>' + (D.beat ? since(D.beat) : '-') + '</b><em>마지막 실행</em></div>' +
           '<div><span>로그인 계정</span><b>' + ((D.data && D.data.accounts) || 0) + '</b><em>7일 저장 ' + ((D.data && D.data.accounts7) || 0) + '</em></div></div></section>' +
-        kakaoOwnerCard() + devAccounts() + devEngine(D) + devFeedback() + recordSection() +
+        kakaoOwnerCard() + devAccounts() + devEngine(D) + devFeedback() + devAI() + recordSection() +
         '<section class="card"><h2>많이 넣은 종목 <small class="small">최근 30일 · 숫자는 요청 횟수</small></h2>' + topRows + '</section>' +
         '<section class="card"><h2>새로 들어온 종목</h2><div class="ilist">' + (recent || '<p class="small" style="margin:0">아직 없어요</p>') + '</div></section>' +
         '<section class="card"><h2>시장별 종목 수</h2>' + kv(H.by_market, function (x) { return MK[x] || x; }) + '</section>' +
@@ -2661,7 +2725,7 @@
       '<span style="display:flex"><button class="icon-btn" data-act="refresh" aria-label="새로고침">' + ICON.refresh + '</button><a class="icon-btn" href="#/settings" aria-label="알림 설정">' + ICON.bell + '</a></span>',
       '<p class="notice">' + topNotice() + '</p>' + demoBar() + (S.offline ? '<p class="warn" style="margin:0 0 10px">인터넷에 연결되지 않았어요. 마지막으로 받은 내용을 보여 드려요.</p>' : '') + '<div class="tabs" role="group" aria-label="시장">' + tabs + '</div>' + hoursLine(pf)) +
       '<main class="page">' + annBar() + testerBar() + aiBar() + headCard(f) + mctxCard(f && f.mctx, S.tab) + '<div class="row-head"><h1>최근 타점 <span>' + (function () { var n = groupAlerts(items).length; return n === items.length ? items.length + '건' : n + '종목 · ' + items.length + '건'; })() + '</span></h1><span class="small">' + esc(status) + '</span></div>' + noBuyNote(f, pf, mine) + body +
-      (function () { var sm = f && S.tab === 'all' && !S.error ? recapCard(f.recap) + briefCard(f.brief) + moversCard(f.movers, f.hilo) : ''; return sm ? '<h2 class="grp" style="margin-top:8px">오늘 시장</h2>' + sm : ''; })() +
+      (function () { var sm = f && S.tab === 'all' && !S.error ? recapCard(f.recap) + briefCard(f.brief, f.aidig) + moversCard(f.movers, f.hilo) : ''; return sm ? '<h2 class="grp" style="margin-top:8px">오늘 시장</h2>' + sm : ''; })() +
       '<p class="foot-note">안전 점검은 시장 추세·종목 추세·눌림·변동성·실적 발표·과거 성적 6가지에, 경제 일정·수급·가짜 돌파·레버리지 보호 장치를 더해요. 최근 3일 알림만 보여요.</p></main>' + menu('home');
   }
   function ladder(a) {
@@ -3353,7 +3417,7 @@
       sec('타점노트는 이런 앱이에요', '<p>국장·미장·코인에서 정해진 규칙(지표 10가지 + 안전 점검)에 맞는 자리가 생기면 알려 줘요. 사람이 고르는 추천이 아니라 규칙대로 계산한 <b>참고 정보</b>예요.</p>') +
       sec('🔴 매수 알림 읽는 법', li(['<b>매수 기준가</b>: 이 가격 근처나 아래에서 사요. 지금 가격이 많이 위면 기다려요.', '<b>손절가</b>: 여기에 닿으면 팔아서 손실을 작게 끊어요. 가장 중요해요.', '<b>1차 매도</b>: 여기서 절반을 팔고, 남은 절반은 손절가를 산 가격으로 올려요.', '<b>나머지</b>: 오른 뒤 고점에서 정해진 만큼 빠지면 팔아요.', '<b>안전 점검</b>: 시장 흐름·추세·눌림·변동성·실적·과거 성적 6가지 중 몇 개를 통과했는지예요. 지표 설정의 <b>안정성 %</b>와는 다른 거예요.', '<b>추가 점검</b>: 시장 추세(상승장·횡보장·하락장), 경제 일정(CPI·PCE·FOMC·반도체 실적), 국장 외국인·기관 수급, 돌파 때 거래량, 레버리지 ETF 위험을 한 번 더 봐요. 걸리면 카드에 노란 표시가 붙어요. 돌파 매수 뒤 다시 내려오면 <b>매수 신호 취소</b> 알림이 와요.', '<b>신호 강도</b>: 지표 10가지 중 몇 %가 맞았는지예요. 60%면 10가지 중 6가지가 맞은 거예요.'])) +
       sec('🔵 매도 알림', '<p>이미 갖고 있는 종목이 약해질 때 와요. 기본으로는 <b>최근 7일 안에 매수 알림이 나간 종목</b>과 실전 기록·내 보유에 수량을 넣은 종목만 보여 줘요. 다른 종목도 갖고 있다면 설정에서 <b>모든 종목 매도 알림</b>을 켜세요. 과거 기록에서 3일 뒤 실제로 내린 건 절반 정도라 참고만 하세요.</p>') +
-      sec('AI에게 묻기', '<ul><li>타점 화면 위 <b>AI에게 묻기</b>를 누르고 궁금한 걸 적어요. 앱이 가진 타점 알림·지금 가격·뉴스 제목·선물 흐름·지수·일정을 읽고 쉬운 말로 설명해 줘요.</li><li>질문에 종목 이름(삼성전자, 엔비디아, 비트코인 등)을 넣거나 타점 상세·보유 종목 분석에서 들어가면 그 종목의 알림·가격·뉴스를 같이 봐요.</li><li>하루 10번까지 물어볼 수 있어요(한국 시각 0시에 다시 채워져요). 답을 못 받은 질문은 세지 않아요.</li><li>사라·팔라 같은 권유나 앞으로의 가격 예측은 하지 않아요. 판단에 쓸 재료만 정리해 줘요. AI 답은 틀릴 수 있으니 숫자는 차트에서 한 번 더 확인하세요.</li><li>이상한 답은 <b>신고</b>를 눌러 주세요. 질문과 답은 14일 뒤 지워져요. 질문은 Google Gemini로 보내지니 개인정보는 적지 마세요.</li></ul>') +
+      sec('AI에게 묻기', '<ul><li>타점 화면 위 <b>AI에게 묻기</b>를 누르고 궁금한 걸 적어요. 앱이 가진 타점 알림·지금 가격·뉴스 제목·선물 흐름·지수·일정을 읽고 쉬운 말로 설명해 줘요.</li><li>질문에 종목 이름(삼성전자, 엔비디아, 비트코인 등)을 넣거나 타점 상세·보유 종목 분석에서 들어가면 그 종목의 알림·가격·뉴스를 같이 봐요.</li><li>하루 10번까지 물어볼 수 있어요(한국 시각 0시에 다시 채워져요). 답을 못 받은 질문은 세지 않아요.</li><li>사라·팔라 같은 권유나 앞으로의 가격 예측은 하지 않아요. 판단에 쓸 재료만 정리해 줘요. AI 답은 틀릴 수 있으니 숫자는 차트에서 한 번 더 확인하세요.</li><li>최근 7일 타점 상세 화면에는 <b>AI 해설</b>이, 아침 브리핑에는 <b>AI 요약 3줄</b>이 붙어요. 알림마다·하루마다 한 번 만들어 모두가 같은 글을 봐서 질문 횟수에 들어가지 않아요.</li><li>이상한 답은 <b>신고</b>를 눌러 주세요. 질문과 답은 14일 뒤 지워져요. 질문은 Google Gemini로 보내지니 개인정보는 적지 마세요.</li></ul>') +
       sec('내 보유 탭', '<ul><li><b>+ 종목 추가</b>로 가진 종목을 넣어요. 국장·미장·코인 아무 종목이나 돼요. 수량과 평균 단가는 이 휴대폰에만 저장돼요 (설정에서 로그인하면 계정에도 저장).</li><li><b>확률 계산에 쓸 지표</b>를 고르면, 그 지표들이 지금과 같았던 지난 5년의 날들에서 1·5·20거래일 뒤 실제로 오른 비율을 보여 줘요.</li><li><b>표본 적음</b>이 붙으면 비슷한 날이 적어서 숫자가 흔들리기 쉬워요. 지표를 줄여 보세요.</li><li>상승 확률은 대부분 50% 근처예요. 평소 상승 비율과 비교해서 보세요. 미래를 보장하지 않아요.</li><li><b>…에서 보기</b>를 누르면 <b>설정 → 증권사 · 거래소 앱</b>에서 고른 앱이 열리고 종목 코드가 복사돼요. 주식 10곳, 코인은 국내 4곳·해외 5곳(바이낸스·바이비트·OKX·비트겟·코인베이스) 중에 고를 수 있어요.</li><li>미장 종목은 프리마켓·애프터마켓 때 시간외 가격을 카드 위에 따로 보여 줘요. 데이마켓(주간거래) 가격은 받을 수 있는 자료가 없어요.</li><li>종목을 지우면 아래에 <b>되돌리기</b>가 5초 동안 떠요. 보유·타점·월가 픽 화면은 맨 위에서 아래로 당기면 새로 불러와요.</li><li>카드 아래에 그 종목의 최근 뉴스 제목이 나와요. 1시간 안에 나온 기사에는 <b>속보</b>가 붙어요.</li><li><b>지금 상태</b>의 %는 지난 1년 중 오늘보다 약했던 날의 비율이에요. 80%면 1년 중 상위 20% 수준이에요.</li><li><b>종목 분석</b>을 누르면 <b>투자 원칙으로 보기</b>가 나와요. 상승 추세·신고가 돌파·실적 주도주·우량 기업·안전마진·성장 대비 적정가, 널리 알려진 6가지 원칙을 몇 % 충족하는지 보여 줘요. 특정 인물이나 단체와 관계없는 점검표예요.</li><li>가진 종목이 아니어도 수량 없이 넣으면 <b>관심</b> 묶음에 들어가요.</li><li>카드의 오각형은 상승 힘·안정감·가격 매력·성장성·재무 건강 5가지를 0~100으로 그린 거예요. 가운데 숫자는 평균(종합 점수)이고 참고용이에요.</li></ul>') +
       sec('시장 탭', li(['<b>24시간 시세</b>: 국장·미장이 닫힌 밤과 주말에도 바이낸스에서 24시간 거래되는 주식 선물 가격으로 장 마감 뒤 움직임을 보여 줘요. 국장·미장을 골라 보고, 누르면 차트가 열려요.', '<b>월가 픽</b>: 미국 큰 기관이 SEC에 낸 보유 공시(13F)를 모아 많이 산 종목을 보여 줘요.'])) +
       sec('메뉴 위 선물 막대', '<ul><li><b>코스피200 선물</b>(밤에는 야간선물) 가격과 S&P500 · 나스닥100 · 다우 <b>지수 선물</b>의 등락을 보여 줘요. 코스피200 선물을 받지 못하면 미국에 상장된 한국 ETF(EWY)로 대신 보여 줘요. 밤(오후 6시 ~ 아침 6시)에는 <b>야간 선물</b>로 표시돼요.</li><li>누르면 가격, 오늘 흐름 그래프, 기준 시각이 펼쳐져요. 5분마다 새로 받고, 거래소 기준 약 10분 늦은 값이에요.</li></ul>') +
@@ -3838,11 +3902,35 @@
       else openBroker({ market: x.market, code: x.name, byName: true });   // 예전 알림: 종목 이름을 복사
     },
     devcopy: function (t) { if (S.devfp) { try { navigator.clipboard.writeText(S.devfp).then(function () { copied(t, '복사했어요'); toast('등록 코드를 복사했어요', { kind: 'ok' }); }, function () { toast('길게 눌러 직접 복사해 주세요'); }); } catch (_) { toast('길게 눌러 직접 복사해 주세요'); } } },
-    devreload: function () { S.dev = null; S.devfb = null; S.kown = null; loadDev(true); loadDevAcc(true); render(); },
+    devreload: function () { S.dev = null; S.devfb = null; S.devai = null; S.kown = null; loadDev(true); loadDevAcc(true); render(); },
     devtap: function () { S.devTaps = (S.devTaps || 0) + 1; clearTimeout(S.devTimer); S.devTimer = setTimeout(function () { S.devTaps = 0; }, 2500); if (S.devTaps >= 7) { S.devTaps = 0; location.hash = '#/dev'; } },
     fbkind: function (t) { var ta = document.querySelector('textarea[name=body]'); if (ta) S.fbDraft = ta.value; S.fbKind = t.dataset.v; render(); },
     fbagain: function () { S.fbSent = false; S.fbDraft = ''; render(); },
     aiq: function (t) { aiAsk(t.dataset.q); },
+    aiyt: function (t) {
+      var A = aiState(); A.yt = t.dataset.yt; A.name = t.dataset.name || t.dataset.yt; A.market = t.dataset.m || ''; A.keep = true; A.focus = true;
+      if (route().id !== A.yt) location.hash = '#/ai/' + encodeURIComponent(A.yt); else render();
+    },
+    aihold: function (t) { S.hopen = t.dataset.v; location.hash = '#/hold'; },
+    noterep: function (t) {
+      var id = +t.dataset.id, st = (S.aiNote || {})[id]; if (!st || st.rep) return;
+      sheet({ title: '이 해설을 신고할까요?', body: '틀린 숫자나 부적절한 내용이 있으면 알려 주세요. 운영자가 직접 확인해요.', input: { ph: '무엇이 문제인지 (안 적어도 돼요)', max: 100 }, ok: '신고하기', no: '취소' })
+        .then(function (note) {
+          if (note === false) return;
+          st.rep = true; var el = document.getElementById('ainote-' + id); if (el) el.outerHTML = noteHtml(id);
+          aiPost({ act: 'note_report', dev: aiDev(), id: id, note: note || '' }).then(function () { toast('신고했어요. 확인해 볼게요'); }).catch(function () { st.rep = false; toast('신고를 보내지 못했어요. 다시 해 주세요'); });
+        });
+    },
+    digrep: function () {
+      var d = S.feed && S.feed.aidig; if (!d || S.digRep === d.at) return;
+      sheet({ title: 'AI 요약을 신고할까요?', body: '틀린 숫자나 부적절한 내용이 있으면 알려 주세요. 운영자가 직접 확인해요.', input: { ph: '무엇이 문제인지 (안 적어도 돼요)', max: 100 }, ok: '신고하기', no: '취소' })
+        .then(function (note) {
+          if (note === false) return;
+          S.digRep = d.at; render();
+          rpc('app_feedback', { p_code: code(), p_kind: '오류', p_body: '[AI 아침 요약 신고] ' + (note || '-') + '\n' + d.text, p_ver: 'ai-digest ' + d.day })
+            .then(function () { toast('신고했어요. 확인해 볼게요'); }).catch(function () { S.digRep = null; render(); toast('신고를 보내지 못했어요. 다시 해 주세요'); });
+        });
+    },
     aigo: function (t) {
       var A = aiState(); A.yt = t.dataset.yt; A.name = t.dataset.name || t.dataset.yt; A.market = t.dataset.m || ''; A.keep = true;
       if (t.dataset.q) A.pending = t.dataset.q; else A.focus = true;
