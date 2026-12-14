@@ -1167,3 +1167,62 @@ html[data-theme="dark"] .nqtag { color: #A5A3FF; background: rgba(165, 163, 255,
 .pst.ok { background: rgba(240, 68, 82, .10); color: var(--red-ink); } .pst.bad { background: rgba(49, 130, 246, .12); color: var(--blue-ink); }
 .annbar.tester a b { background: #5E5CE6; }
 .card.tester .two .btn { text-align: center; }
+
+/* ---------- AI에게 묻기 ---------- */
+.aibar { display: flex; align-items: center; gap: 10px; background: var(--card); border-radius: 14px; padding: 11px 14px; color: var(--ink); text-decoration: none; }
+.aibar > svg { flex: none; width: 22px; height: 22px; color: #5E5CE6; }
+.aibar span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.aibar b { font-size: 15px; }
+.aibar small { font-size: 13px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aibar .go { flex: none; font-style: normal; font-size: 22px; color: var(--faint); line-height: 1; }
+.aiintro { text-align: center; }
+.aiintro .aiic { width: 44px; height: 44px; margin: 2px auto 6px; border-radius: 22px; background: #EEEEFF; color: #5E5CE6; display: flex; align-items: center; justify-content: center; }
+html[data-theme="dark"] .aiintro .aiic { background: #24233F; color: #A5A4FF; }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .aiintro .aiic { background: #24233F; color: #A5A4FF; } }
+.aiintro .aiic svg { width: 24px; height: 24px; }
+.aiintro h2 { margin: 0 0 6px; }
+.aiintro .small { line-height: 1.6; margin: 0 0 12px; }
+.aichips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.aicard .aichips, .aimore .aichips { justify-content: flex-start; }
+.aichips button { min-height: 36px; padding: 7px 12px; border-radius: 18px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink2); font-size: 14px; font-weight: 600; line-height: 1.3; cursor: pointer; text-align: left; }
+.aichips button:active { background: var(--soft); }
+.aichips.sm button { min-height: 32px; padding: 5px 10px; font-size: 13px; }
+.aicard h2 { display: flex; align-items: center; gap: 6px; }
+.aicard h2 svg, .aihold svg, .aictx svg { width: 18px; height: 18px; color: #5E5CE6; flex: none; }
+.btn.aihold { margin-top: 8px; min-height: 44px; gap: 6px; font-size: 15px; }
+.aictx { display: flex; align-items: center; gap: 8px; background: var(--card); border-radius: 12px; padding: 8px 8px 8px 12px; font-size: 14px; color: var(--sub); }
+.aictx span { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.aictx .x { flex: none; border: 0; background: transparent; padding: 6px; color: var(--mut); cursor: pointer; }
+.aithread { display: flex; flex-direction: column; gap: 10px; }
+.aimsg { max-width: 92%; border-radius: 16px; padding: 10px 13px; font-size: 15px; line-height: 1.6; }
+.aimsg p { margin: 0; }
+.aimsg.u { align-self: flex-end; background: var(--ink); color: var(--on-ink); border-bottom-right-radius: 6px; white-space: pre-wrap; }
+.aimsg.a { align-self: flex-start; background: var(--card); color: var(--ink); border-bottom-left-radius: 6px; }
+.aimsg.a .aitext b { font-weight: 700; }
+.aimsg .aimeta { margin-top: 8px; font-size: 12px; color: var(--mut); line-height: 1.5; }
+.aimsg.err { background: var(--low-bg); color: var(--low); }
+.aimsg.err .btn { margin-top: 8px; width: auto; padding: 0 14px; }
+.btn.sm { min-height: 36px; font-size: 14px; border-radius: 10px; }
+.aimsg.loading { display: flex; align-items: center; gap: 10px; color: var(--mut); font-size: 14px; }
+.dots { display: inline-flex; gap: 4px; }
+.dots i { width: 6px; height: 6px; border-radius: 3px; background: currentColor; opacity: .35; animation: aidot 1.2s infinite ease-in-out; }
+.dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes aidot { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: .9; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .dots i { animation: none; opacity: .6; } }
+.airate { display: flex; gap: 6px; margin-top: 8px; }
+.airate button { min-height: 32px; min-width: 40px; padding: 0 10px; border-radius: 16px; border: 1px solid var(--line); background: transparent; color: var(--sub); font-size: 14px; cursor: pointer; }
+.airate button.on { border-color: var(--ink); background: var(--soft); }
+.airate .rep { margin-left: auto; font-size: 13px; color: var(--mut); }
+.airate .rep:disabled { opacity: .7; cursor: default; }
+.aimore { display: flex; flex-direction: column; gap: 8px; }
+.aimore > .btn { align-self: flex-start; width: auto; padding: 0 14px; }
+.aiform { display: flex; align-items: flex-end; gap: 8px; background: var(--card); border-radius: 22px; padding: 6px 6px 6px 14px; border: 1.5px solid var(--line); }
+.aiform:focus-within { border-color: var(--focus); }
+.aiform textarea { flex: 1; min-width: 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); font: inherit; font-size: 16px; line-height: 1.45; padding: 7px 0; max-height: 132px; }
+.aisend { flex: none; width: 38px; height: 38px; border-radius: 19px; border: 0; background: #5E5CE6; color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.aisend svg { width: 20px; height: 20px; }
+.aisend:disabled { opacity: .45; cursor: default; }
+.aileft { font-size: 13px; font-weight: 600; color: var(--mut); background: var(--chip); border-radius: 10px; padding: 3px 9px; white-space: nowrap; }
+.aileft.none { color: var(--low); background: var(--low-bg); }
+.aileft:empty { display: none; }
+.aifoot { margin: 2px 4px 0; font-size: 12px; color: var(--mut); line-height: 1.55; }

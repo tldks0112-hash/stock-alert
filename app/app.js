@@ -114,6 +114,8 @@
     timer = setTimeout(close, opt.ms || (opt.action ? 5000 : 2600));
   }
   var ICON = {
+    spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.9L19 9.7l-5.2 1.8L12 16.5l-1.8-5L5 9.7l5.2-1.8z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8z"/></svg>',
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
     wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14.5h2"/></svg>',
     up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
     chk: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
@@ -1464,7 +1466,8 @@
     if (S.hedit === h.id) return hForm(h);
     return '<div class="hbtns"><button class="btn" data-act="horder" data-v="' + esc(h.id) + '">' + esc(B.name) + '에서 주문</button>' +
       '<button class="btn ghost" data-act="hmore" data-v="' + esc(h.id) + '">' + (open ? '분석 접기' : '종목 분석') + '</button>' +
-      '<button class="btn ghost" data-act="hedit" data-v="' + esc(h.id) + '">수정</button></div>';
+      '<button class="btn ghost" data-act="hedit" data-v="' + esc(h.id) + '">수정</button></div>' +
+      (open && LIVE ? '<button type="button" class="btn ghost aihold" data-act="aigo" data-yt="' + esc(h.yt) + '" data-name="' + esc(h.name) + '" data-m="' + esc(h.market || '') + '">' + ICON.spark + 'AI에게 이 종목 묻기</button>' : '');
   }
   function hForm(h) {
     var unit = h.market === 'us' ? '달러' : '원';
@@ -2119,6 +2122,136 @@
       '<main class="page">' + body + fbMineCard() + '</main>' + menu('settings');
   }
 
+  // ---------- AI에게 묻기 (#/ai, #/ai/종목) ----------
+  // 앱이 가진 타점 알림·지금 가격·뉴스 제목·선물 흐름을 서버(ask-ai)가 읽고 Gemini가 쉬운 말로 설명해요.
+  // 질문 횟수는 무작위 기기 번호로 세요 (서버에는 지문만 남아요). 대화는 이 탭에만 잠깐 남아요.
+  var AI_ERR = {
+    nokey: 'AI 기능을 준비하고 있어요. 조금만 기다려 주세요.', off: 'AI 기능을 잠시 쉬고 있어요. 조금 뒤에 다시 물어봐 주세요.',
+    iplimit: '오늘은 AI 질문이 많아서 잠시 쉬고 있어요. 내일 다시 물어봐 주세요.', daylimit: '오늘은 AI 질문이 많아서 잠시 쉬고 있어요. 내일 다시 물어봐 주세요.',
+    busy: '지금 질문이 몰렸어요. 1분쯤 뒤에 다시 눌러 주세요.', quota: '지금 질문이 몰렸어요. 1분쯤 뒤에 다시 눌러 주세요.',
+    blocked: '이 질문에는 답하기 어려워요. 주식·코인 시장이나 앱 이야기로 물어봐 주세요.', keybad: 'AI 연결을 점검하고 있어요. 잠시 뒤에 다시 해 주세요.',
+    code: '앱 연결을 다시 확인해 주세요.', net: '인터넷 연결을 확인해 주세요.', fail: '답을 받지 못했어요. 다시 눌러 주세요.',
+    slow: '답이 너무 늦어져서 멈췄어요. 잠시 뒤 다시 눌러 주세요.' };
+  var AI_RETRY = { busy: 1, quota: 1, net: 1, fail: 1, keybad: 1, slow: 1 };
+  function aiDev() {
+    var k = store.get('tn_aid', '');
+    if (!/^[0-9a-f]{32}$/.test(k)) {
+      var b = new Uint8Array(16);
+      if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(b); else for (var i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+      k = Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+      store.set('tn_aid', k);
+    }
+    return k;
+  }
+  function aiState() {
+    if (!S.ai) {
+      var m = []; try { m = JSON.parse(sessionStorage.getItem('tn_ai_msgs') || '[]') || []; } catch (_) { m = []; }
+      S.ai = { msgs: Array.isArray(m) ? m.slice(-20) : [], busy: false, left: null, max: null, yt: '', name: '', market: '', draft: '' };
+    }
+    return S.ai;
+  }
+  function aiSave() { try { sessionStorage.setItem('tn_ai_msgs', JSON.stringify(aiState().msgs.slice(-20))); } catch (_) {} }
+  function aiPost(body, ms) {
+    var ctl = window.AbortController ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, ms || 20000) : 0;
+    return fetch(CFG.supabaseUrl.replace(/\/$/, '') + '/functions/v1/ask-ai', { method: 'POST', headers: { apikey: CFG.supabaseKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { clearTimeout(tm); return r.json(); }, function (e) { clearTimeout(tm); throw e; });
+  }
+  function aiLeft() {
+    var A = aiState();
+    if (!LIVE || A.left != null || aiLeft.busy) return;
+    aiLeft.busy = true;
+    aiPost({ act: 'left', dev: aiDev() }).then(function (j) { if (j && j.max) { A.left = j.left; A.max = j.max; if (A.left <= 0 && route().p === 'ai') { render(); return; } var el = document.querySelector('.aileft'); if (el) el.outerHTML = aiLeftPill(); } })
+      .catch(function () {}).then(function () { aiLeft.busy = false; });
+  }
+  function aiLeftPill() { var A = aiState(); return A.max ? '<span class="aileft' + (A.left <= 0 ? ' none' : '') + '">오늘 ' + Math.max(A.left, 0) + '/' + A.max + '번</span>' : '<span class="aileft"></span>'; }
+  function aiFmt(t) {
+    return esc(t || '').replace(/\*\*([^*\n]{1,80})\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+  }
+  function aiChips(A) {
+    var nm = A.name || '이 종목';
+    var Q = A.yt
+      ? [nm + ' 지금 어디쯤이에요?', '최근 알림이 왜 떴는지 쉽게 알려 줘', nm + ' 최근 뉴스 정리해 줘', '손절가까지 얼마나 남았어요?']
+      : ['오늘 국장 분위기 어때요?', '지금 미장 선물 흐름 알려 줘', '오늘 뜬 타점 알림 정리해 줘', '이번 주 주요 일정 알려 줘'];
+    return '<div class="aichips">' + Q.map(function (q) { return '<button type="button" data-act="aiq" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>';
+  }
+  function aiMsg(m, i, last) {
+    if (m.r === 'u') return '<div class="aimsg u"><p>' + esc(m.q) + '</p></div>';
+    if (m.r === 'e') return '<div class="aimsg a err" role="alert"><p>' + esc(AI_ERR[m.code] || AI_ERR.fail) + '</p>' +
+      (AI_RETRY[m.code] && last ? '<button type="button" class="btn ghost sm" data-act="airetry" data-v="' + i + '">다시 묻기</button>' : '') + '</div>';
+    var meta = (m.at ? hm(m.at) + ' 기준' : '') + (m.used && m.used.length ? ' · 참고: ' + m.used.slice(0, 4).join(' · ') : '');
+    return '<div class="aimsg a"><div class="aitext">' + aiFmt(m.a) + '</div>' + (meta ? '<p class="aimeta">' + esc(meta) + '</p>' : '') +
+      '<div class="airate">' +
+      '<button type="button" data-act="airate" data-id="' + esc(m.id) + '" data-v="1" aria-pressed="' + (m.rate === 1) + '" class="' + (m.rate === 1 ? 'on' : '') + '" aria-label="도움이 됐어요">👍</button>' +
+      '<button type="button" data-act="airate" data-id="' + esc(m.id) + '" data-v="-1" aria-pressed="' + (m.rate === -1) + '" class="' + (m.rate === -1 ? 'on' : '') + '" aria-label="아쉬워요">👎</button>' +
+      '<button type="button" data-act="aireport" data-id="' + esc(m.id) + '" class="rep"' + (m.rep ? ' disabled' : '') + '>' + (m.rep ? '신고했어요' : '신고') + '</button></div></div>';
+  }
+  function pageAI(yt) {
+    var A = aiState();
+    if (yt && yt !== A.yt) {
+      var it = ((S.feed && S.feed.alerts) || []).filter(function (x) { return x.yt === yt; })[0] || holds().filter(function (h) { return h.yt === yt; })[0];
+      A.yt = yt; A.name = it ? it.name : yt; A.market = it ? it.market : '';
+    }
+    if (!yt && A.yt && !A.keep) { A.yt = ''; A.name = ''; }
+    aiLeft();
+    var msgs = A.msgs, n = msgs.length;
+    var intro = '<section class="card aiintro"><div class="aiic" aria-hidden="true">' + ICON.spark + '</div><h2>무엇이 궁금하세요?</h2>' +
+      '<p class="small">앱이 가진 <b>타점 알림 · 지금 가격 · 뉴스 제목 · 선물 흐름</b>을 읽고 쉬운 말로 설명해 드려요. 종목 이름을 넣으면 그 종목 정보도 같이 봐요.</p>' + aiChips(A) + '</section>';
+    var ctx = A.yt ? '<div class="aictx"><span>' + ICON.spark + '<b>' + esc(A.name || A.yt) + '</b> 정보를 함께 보고 답해요</span><button type="button" class="x" data-act="aictxx" aria-label="종목 빼고 묻기">' + ICON.x + '</button></div>' : '';
+    var thread = '<div class="aithread" aria-live="polite">' + msgs.map(function (m, i) { return aiMsg(m, i, i === n - 1); }).join('') +
+      (A.busy ? '<div class="aimsg a loading" role="status"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>앱 데이터를 읽고 답을 쓰고 있어요…</div>' : '') + '</div>';
+    var out_ = A.left === 0;
+    var more = n && !A.busy && !out_ ? '<div class="aimore">' + aiChips(A).replace('class="aichips"', 'class="aichips sm"') + '<button type="button" class="btn ghost sm" data-act="ainew">새 대화</button></div>' : '';
+    var form = '<form data-form="aiask" class="aiform">' +
+      '<textarea id="aiq" name="q" rows="1" maxlength="200" data-aiq aria-label="AI에게 물어볼 내용" placeholder="' + (out_ ? '오늘 질문을 다 썼어요. 내일 다시 물어봐 주세요' : A.yt ? esc((A.name || '이 종목') + '에 대해 물어보세요') : '예: 오늘 미장 왜 올랐어?') + '"' + (A.busy || out_ ? ' disabled' : '') + '>' + esc(A.draft || '') + '</textarea>' +
+      '<button type="submit" class="aisend" aria-label="보내기"' + (A.busy || out_ ? ' disabled' : '') + '>' + ICON.send + '</button></form>' +
+      '<p class="aifoot">AI 답은 틀릴 수 있고 투자 권유가 아니에요. 이름·연락처·계좌 같은 개인정보는 적지 마세요. 질문은 Google Gemini로 보내져요.</p>';
+    var body = !LIVE ? '<section class="card"><p class="small" style="margin:0">앱 연결을 마치면 AI에게 물어볼 수 있어요.</p></section>' : (n ? '' : intro) + ctx + thread + more + form;
+    return top('<span class="navback"><a class="icon-btn" href="#/" data-act="aiback" aria-label="뒤로">' + ICON.back + '</a><span class="ntitle">AI에게 묻기</span></span>', aiLeftPill()) +
+      '<main class="page aipage">' + body + '</main>' + menu('');
+  }
+  function aiAfter() {                    // 다시 그린 뒤: 입력칸 높이·초점, 보낼 질문이 있으면 보내기
+    var A = S.ai; if (!A) return;
+    var ta = document.getElementById('aiq');
+    if (ta) { aiGrow(ta); if (A.focus && !A.busy) { try { ta.focus(); var L = ta.value.length; ta.setSelectionRange(L, L); } catch (_) {} } }
+    if (A.pending && !A.busy) { var q = A.pending; A.pending = null; setTimeout(function () { aiAsk(q); }, 0); }
+  }
+  function aiGrow(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 132) + 'px'; }
+  function aiBottom() { setTimeout(function () { var t = document.querySelector('.aithread'); if (t && t.lastElementChild) try { t.lastElementChild.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); } catch (_) {} }, 30); }
+  function aiAsk(q) {
+    var A = aiState();
+    q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (q.length < 2 || A.busy || !LIVE) { if (q.length < 2 && !A.busy) toast('두 글자 이상 적어 주세요'); return; }
+    if (A.left === 0) { toast(AI_ERR.limit); return; }
+    var hist = [], ms = A.msgs;
+    for (var i = ms.length - 1; i > 0 && hist.length < 2; i--) if (ms[i].r === 'a' && ms[i - 1].r === 'u') hist.unshift({ q: ms[i - 1].q, a: String(ms[i].a || '').slice(0, 600) });
+    var held = A.yt ? holds().filter(function (h) { return h.yt === A.yt && h.avg > 0; })[0] : null;
+    A.msgs.push({ r: 'u', q: q }); A.busy = true; A.draft = ''; aiSave();
+    if (route().p === 'ai') { render(); aiBottom(); }
+    var slow = setTimeout(function () {             // 서버가 바쁘면 기다린다고 알려 주기
+      var el = document.querySelector('.aimsg.loading'); if (el && A.busy) el.lastChild.textContent = 'AI 서버가 바빠서 조금 늦어지고 있어요. 1분쯤 걸릴 수 있어요…';
+    }, 12000);
+    aiPost({ act: 'ask', code: code(), dev: aiDev(), q: q, yt: A.yt || undefined, avg: held ? held.avg : undefined, h: hist }, 110000)
+      .then(function (j) {
+        if (j && j.ok) A.msgs.push({ r: 'a', id: j.id, a: j.a, at: j.at, used: j.used || [], q: q });
+        else A.msgs.push({ r: 'e', code: (j && j.error) || 'fail', q: q });
+        if (j && j.max) { A.left = j.left; A.max = j.max; }
+      }).catch(function (e) { A.msgs.push({ r: 'e', code: e && e.name === 'AbortError' ? 'slow' : 'net', q: q }); })
+      .then(function () { clearTimeout(slow); A.busy = false; aiSave(); if (route().p === 'ai') { render(); aiBottom(); } });
+  }
+  AI_ERR.limit = '오늘 질문을 다 썼어요. 내일(한국 시각 0시)부터 다시 물어볼 수 있어요.';
+  function aiBar() {                      // 타점 화면 위: AI에게 묻기로 가는 한 줄
+    if (!LIVE) return '';
+    return '<a class="aibar" href="#/ai">' + ICON.spark + '<span><b>AI에게 묻기</b><small>오늘 시장·종목 상황을 쉬운 말로 물어보세요</small></span><i class="go" aria-hidden="true">›</i></a>';
+  }
+  function aiCard(a) {                    // 타점 상세 화면: 이 종목 물어보기
+    if (!LIVE || !a || !a.yt) return '';
+    var nm = a.name || a.yt;
+    var Q = [nm + ' 지금 어디쯤이에요?', '이 알림 왜 떴는지 쉽게 알려 줘', nm + ' 최근 뉴스 정리해 줘'];
+    return '<section class="card aicard"><h2>' + ICON.spark + 'AI에게 이 종목 묻기</h2><p class="small" style="margin:0 0 8px">알림·지금 가격·뉴스 제목을 같이 읽고 설명해 드려요.</p><div class="aichips">' +
+      Q.map(function (q) { return '<button type="button" data-act="aigo" data-yt="' + esc(a.yt) + '" data-name="' + esc(nm) + '" data-m="' + esc(a.market || '') + '" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') +
+      '<button type="button" data-act="aigo" data-yt="' + esc(a.yt) + '" data-name="' + esc(nm) + '" data-m="' + esc(a.market || '') + '">직접 물어보기</button></div></section>';
+  }
+
   // ---------- 개발자 통계 (숨은 화면 #/dev) ----------
   // 이 휴대폰에서 만든 무작위 열쇠는 휴대폰에만 있고, 서버에는 열쇠의 지문(SHA-256)만 등록해요.
   function devKey() {
@@ -2527,7 +2660,7 @@
     return top('<h1 class="ltitle brand">타점노트<span class="tag">무료 베타</span></h1>',
       '<span style="display:flex"><button class="icon-btn" data-act="refresh" aria-label="새로고침">' + ICON.refresh + '</button><a class="icon-btn" href="#/settings" aria-label="알림 설정">' + ICON.bell + '</a></span>',
       '<p class="notice">' + topNotice() + '</p>' + demoBar() + (S.offline ? '<p class="warn" style="margin:0 0 10px">인터넷에 연결되지 않았어요. 마지막으로 받은 내용을 보여 드려요.</p>' : '') + '<div class="tabs" role="group" aria-label="시장">' + tabs + '</div>' + hoursLine(pf)) +
-      '<main class="page">' + annBar() + testerBar() + headCard(f) + mctxCard(f && f.mctx, S.tab) + '<div class="row-head"><h1>최근 타점 <span>' + (function () { var n = groupAlerts(items).length; return n === items.length ? items.length + '건' : n + '종목 · ' + items.length + '건'; })() + '</span></h1><span class="small">' + esc(status) + '</span></div>' + noBuyNote(f, pf, mine) + body +
+      '<main class="page">' + annBar() + testerBar() + aiBar() + headCard(f) + mctxCard(f && f.mctx, S.tab) + '<div class="row-head"><h1>최근 타점 <span>' + (function () { var n = groupAlerts(items).length; return n === items.length ? items.length + '건' : n + '종목 · ' + items.length + '건'; })() + '</span></h1><span class="small">' + esc(status) + '</span></div>' + noBuyNote(f, pf, mine) + body +
       (function () { var sm = f && S.tab === 'all' && !S.error ? recapCard(f.recap) + briefCard(f.brief) + moversCard(f.movers, f.hilo) : ''; return sm ? '<h2 class="grp" style="margin-top:8px">오늘 시장</h2>' + sm : ''; })() +
       '<p class="foot-note">안전 점검은 시장 추세·종목 추세·눌림·변동성·실적 발표·과거 성적 6가지에, 경제 일정·수급·가짜 돌파·레버리지 보호 장치를 더해요. 최근 3일 알림만 보여요.</p></main>' + menu('home');
   }
@@ -2868,6 +3001,7 @@
       if (ai) out.push('<section class="card" id="s-news"><h2>오늘의 이슈 <small class="small">지난 24시간 · 호재·악재는 참고 표시</small></h2>' + issueList(ai, 4) + '</section>');
       if (nl) out.push('<section class="card"' + (ai ? '' : ' id="s-news"') + '><h2>관련 뉴스</h2><p class="small" style="margin:0 0 4px">' + newsSrc(an_.items) + '에서 찾은 최근 기사 제목이에요. 누르면 기사로 가요.</p>' + nl + '</section>');
     }
+    out.push(aiCard(a));
     out.push(holdBox(a));
     out.push('<div class="two"><button class="btn" data-act="aorder" data-v="' + esc(a.id) + '">' + esc(Ba.name) + '에서 주문</button><button class="btn ghost" data-act="ashare" data-v="' + esc(a.id) + '">공유하기</button></div>' +
       '<p class="foot-note">투자 참고용 정보이며 투자자문·매매 권유가 아니에요. 개별 상담과 자금 운용은 하지 않아요. 원금 손실이 생길 수 있고, 과거 성적은 미래 수익을 보장하지 않아요.</p>');
@@ -3219,6 +3353,7 @@
       sec('타점노트는 이런 앱이에요', '<p>국장·미장·코인에서 정해진 규칙(지표 10가지 + 안전 점검)에 맞는 자리가 생기면 알려 줘요. 사람이 고르는 추천이 아니라 규칙대로 계산한 <b>참고 정보</b>예요.</p>') +
       sec('🔴 매수 알림 읽는 법', li(['<b>매수 기준가</b>: 이 가격 근처나 아래에서 사요. 지금 가격이 많이 위면 기다려요.', '<b>손절가</b>: 여기에 닿으면 팔아서 손실을 작게 끊어요. 가장 중요해요.', '<b>1차 매도</b>: 여기서 절반을 팔고, 남은 절반은 손절가를 산 가격으로 올려요.', '<b>나머지</b>: 오른 뒤 고점에서 정해진 만큼 빠지면 팔아요.', '<b>안전 점검</b>: 시장 흐름·추세·눌림·변동성·실적·과거 성적 6가지 중 몇 개를 통과했는지예요. 지표 설정의 <b>안정성 %</b>와는 다른 거예요.', '<b>추가 점검</b>: 시장 추세(상승장·횡보장·하락장), 경제 일정(CPI·PCE·FOMC·반도체 실적), 국장 외국인·기관 수급, 돌파 때 거래량, 레버리지 ETF 위험을 한 번 더 봐요. 걸리면 카드에 노란 표시가 붙어요. 돌파 매수 뒤 다시 내려오면 <b>매수 신호 취소</b> 알림이 와요.', '<b>신호 강도</b>: 지표 10가지 중 몇 %가 맞았는지예요. 60%면 10가지 중 6가지가 맞은 거예요.'])) +
       sec('🔵 매도 알림', '<p>이미 갖고 있는 종목이 약해질 때 와요. 기본으로는 <b>최근 7일 안에 매수 알림이 나간 종목</b>과 실전 기록·내 보유에 수량을 넣은 종목만 보여 줘요. 다른 종목도 갖고 있다면 설정에서 <b>모든 종목 매도 알림</b>을 켜세요. 과거 기록에서 3일 뒤 실제로 내린 건 절반 정도라 참고만 하세요.</p>') +
+      sec('AI에게 묻기', '<ul><li>타점 화면 위 <b>AI에게 묻기</b>를 누르고 궁금한 걸 적어요. 앱이 가진 타점 알림·지금 가격·뉴스 제목·선물 흐름·지수·일정을 읽고 쉬운 말로 설명해 줘요.</li><li>질문에 종목 이름(삼성전자, 엔비디아, 비트코인 등)을 넣거나 타점 상세·보유 종목 분석에서 들어가면 그 종목의 알림·가격·뉴스를 같이 봐요.</li><li>하루 10번까지 물어볼 수 있어요(한국 시각 0시에 다시 채워져요). 답을 못 받은 질문은 세지 않아요.</li><li>사라·팔라 같은 권유나 앞으로의 가격 예측은 하지 않아요. 판단에 쓸 재료만 정리해 줘요. AI 답은 틀릴 수 있으니 숫자는 차트에서 한 번 더 확인하세요.</li><li>이상한 답은 <b>신고</b>를 눌러 주세요. 질문과 답은 14일 뒤 지워져요. 질문은 Google Gemini로 보내지니 개인정보는 적지 마세요.</li></ul>') +
       sec('내 보유 탭', '<ul><li><b>+ 종목 추가</b>로 가진 종목을 넣어요. 국장·미장·코인 아무 종목이나 돼요. 수량과 평균 단가는 이 휴대폰에만 저장돼요 (설정에서 로그인하면 계정에도 저장).</li><li><b>확률 계산에 쓸 지표</b>를 고르면, 그 지표들이 지금과 같았던 지난 5년의 날들에서 1·5·20거래일 뒤 실제로 오른 비율을 보여 줘요.</li><li><b>표본 적음</b>이 붙으면 비슷한 날이 적어서 숫자가 흔들리기 쉬워요. 지표를 줄여 보세요.</li><li>상승 확률은 대부분 50% 근처예요. 평소 상승 비율과 비교해서 보세요. 미래를 보장하지 않아요.</li><li><b>…에서 보기</b>를 누르면 <b>설정 → 증권사 · 거래소 앱</b>에서 고른 앱이 열리고 종목 코드가 복사돼요. 주식 10곳, 코인은 국내 4곳·해외 5곳(바이낸스·바이비트·OKX·비트겟·코인베이스) 중에 고를 수 있어요.</li><li>미장 종목은 프리마켓·애프터마켓 때 시간외 가격을 카드 위에 따로 보여 줘요. 데이마켓(주간거래) 가격은 받을 수 있는 자료가 없어요.</li><li>종목을 지우면 아래에 <b>되돌리기</b>가 5초 동안 떠요. 보유·타점·월가 픽 화면은 맨 위에서 아래로 당기면 새로 불러와요.</li><li>카드 아래에 그 종목의 최근 뉴스 제목이 나와요. 1시간 안에 나온 기사에는 <b>속보</b>가 붙어요.</li><li><b>지금 상태</b>의 %는 지난 1년 중 오늘보다 약했던 날의 비율이에요. 80%면 1년 중 상위 20% 수준이에요.</li><li><b>종목 분석</b>을 누르면 <b>투자 원칙으로 보기</b>가 나와요. 상승 추세·신고가 돌파·실적 주도주·우량 기업·안전마진·성장 대비 적정가, 널리 알려진 6가지 원칙을 몇 % 충족하는지 보여 줘요. 특정 인물이나 단체와 관계없는 점검표예요.</li><li>가진 종목이 아니어도 수량 없이 넣으면 <b>관심</b> 묶음에 들어가요.</li><li>카드의 오각형은 상승 힘·안정감·가격 매력·성장성·재무 건강 5가지를 0~100으로 그린 거예요. 가운데 숫자는 평균(종합 점수)이고 참고용이에요.</li></ul>') +
       sec('시장 탭', li(['<b>24시간 시세</b>: 국장·미장이 닫힌 밤과 주말에도 바이낸스에서 24시간 거래되는 주식 선물 가격으로 장 마감 뒤 움직임을 보여 줘요. 국장·미장을 골라 보고, 누르면 차트가 열려요.', '<b>월가 픽</b>: 미국 큰 기관이 SEC에 낸 보유 공시(13F)를 모아 많이 산 종목을 보여 줘요.'])) +
       sec('메뉴 위 선물 막대', '<ul><li><b>코스피200 선물</b>(밤에는 야간선물) 가격과 S&P500 · 나스닥100 · 다우 <b>지수 선물</b>의 등락을 보여 줘요. 코스피200 선물을 받지 못하면 미국에 상장된 한국 ETF(EWY)로 대신 보여 줘요. 밤(오후 6시 ~ 아침 6시)에는 <b>야간 선물</b>로 표시돼요.</li><li>누르면 가격, 오늘 흐름 그래프, 기준 시각이 펼쳐져요. 5분마다 새로 받고, 거래소 기준 약 10분 늦은 값이에요.</li></ul>') +
@@ -3249,6 +3384,7 @@
     else if (r.p === 'guide') html = pageGuide();
     else if (r.p === 'notice') html = pageNotice();
     else if (r.p === 'feedback') html = pageFeedback();
+    else if (r.p === 'ai') html = pageAI(r.id ? decodeURIComponent(r.id) : '');
     else if (r.p === 'dev') html = pageDev();
     else if (r.p === 'hold') html = r.id === 'add' ? pageHoldAdd() : pageHold();
     else if (r.p === 'wall') html = r.id ? pageWallFund(r.id) : pageWall();
@@ -3263,6 +3399,7 @@
     if (!same) window.scrollTo(0, 0); else window.scrollTo(0, y);
     render.last = location.hash;
     try { enhance(!same); } catch (_) {}
+    if (r.p === 'ai') try { aiAfter(); } catch (_) {}
   }
   // ---------- 화면 다듬기 (움직임은 휴대폰의 '동작 줄이기' 설정을 따라요) ----------
   var RM = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -3705,6 +3842,34 @@
     devtap: function () { S.devTaps = (S.devTaps || 0) + 1; clearTimeout(S.devTimer); S.devTimer = setTimeout(function () { S.devTaps = 0; }, 2500); if (S.devTaps >= 7) { S.devTaps = 0; location.hash = '#/dev'; } },
     fbkind: function (t) { var ta = document.querySelector('textarea[name=body]'); if (ta) S.fbDraft = ta.value; S.fbKind = t.dataset.v; render(); },
     fbagain: function () { S.fbSent = false; S.fbDraft = ''; render(); },
+    aiq: function (t) { aiAsk(t.dataset.q); },
+    aigo: function (t) {
+      var A = aiState(); A.yt = t.dataset.yt; A.name = t.dataset.name || t.dataset.yt; A.market = t.dataset.m || ''; A.keep = true;
+      if (t.dataset.q) A.pending = t.dataset.q; else A.focus = true;
+      S.aiFrom = location.hash; location.hash = '#/ai/' + encodeURIComponent(A.yt);
+    },
+    aictxx: function () { var A = aiState(); A.yt = ''; A.name = ''; A.keep = false; if (route().id) location.hash = '#/ai'; else render(); },
+    ainew: function () { var A = aiState(); A.msgs = []; A.draft = ''; aiSave(); render(); },
+    aiback: function () { var f = S.aiFrom; S.aiFrom = null; location.hash = f && !/^#\/ai/.test(f) ? f : '#/'; },
+    airetry: function (t) {
+      var A = aiState(), i = +t.dataset.v, m = A.msgs[i]; if (!m || A.busy) return;
+      A.msgs.splice(i - 1, 2); aiSave(); aiAsk(m.q);
+    },
+    airate: function (t) {
+      var A = aiState(), id = +t.dataset.id, v = +t.dataset.v, m = A.msgs.filter(function (x) { return x.id === id; })[0]; if (!m) return;
+      m.rate = m.rate === v ? 0 : v; aiSave(); render();
+      aiPost({ act: 'rate', dev: aiDev(), id: id, v: m.rate }).catch(function () {});
+      if (m.rate) toast(v > 0 ? '알려 주셔서 고마워요' : '더 나은 답을 만들게요. 무엇이 아쉬웠는지 신고로 남겨 주셔도 돼요');
+    },
+    aireport: function (t) {
+      var A = aiState(), id = +t.dataset.id, m = A.msgs.filter(function (x) { return x.id === id; })[0]; if (!m || m.rep) return;
+      sheet({ title: '이 답을 신고할까요?', body: '틀린 숫자나 부적절한 내용이 있으면 알려 주세요. 운영자가 직접 확인해요.', input: { ph: '무엇이 문제인지 (안 적어도 돼요)', max: 100 }, ok: '신고하기', no: '취소' })
+        .then(function (note) {
+          if (note === false) return;
+          m.rep = true; aiSave(); render();
+          aiPost({ act: 'rate', dev: aiDev(), id: id, report: true, note: note || '' }).then(function () { toast('신고했어요. 확인해 볼게요'); }).catch(function () { toast('신고를 보내지 못했어요. 다시 해 주세요'); m.rep = false; aiSave(); render(); });
+        });
+    },
     devreplyon: function (t) { S.devReply = +t.dataset.v; render(); var ta = document.querySelector('form[data-form=devreply] textarea'); if (ta) ta.focus(); },
     devreplyoff: function () { S.devReply = null; render(); },
     mvhide: function () { var M = S.feed && S.feed.movers; store.set(K.moversHide, ((M && M.at) || '').slice(0, 10)); render(); },
@@ -3763,7 +3928,13 @@
     if (e.target.getAttribute && e.target.getAttribute('data-fmt') === 'amt') liveFmt(e.target);
     if (e.target.hasAttribute && e.target.hasAttribute('data-hq')) hSearch(e.target.value.trim());
     if (e.target.hasAttribute && e.target.hasAttribute('data-btxt')) S.btxt = e.target.value;
+    if (e.target.hasAttribute && e.target.hasAttribute('data-aiq')) { aiState().draft = e.target.value; aiGrow(e.target); }
   });
+  $app.addEventListener('keydown', function (e) {       // AI 입력칸: Enter로 보내기 (Shift+Enter는 줄바꿈)
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.hasAttribute && e.target.hasAttribute('data-aiq')) { e.preventDefault(); aiAsk(e.target.value); }
+  });
+  $app.addEventListener('focusin', function (e) { if (e.target.hasAttribute && e.target.hasAttribute('data-aiq')) aiState().focus = true; });
+  $app.addEventListener('focusout', function (e) { if (e.target.hasAttribute && e.target.hasAttribute('data-aiq')) aiState().focus = false; });
   $app.addEventListener('change', function (e) {   // 여러 종목 넣기: 다른 후보 고르기
     var i = e.target.getAttribute && e.target.getAttribute('data-bsel');
     if (i == null || !S.bulk || !S.bulk[+i]) return;
@@ -3771,6 +3942,7 @@
   });
   $app.addEventListener('submit', function (e) {
     var form = e.target.getAttribute('data-form');
+    if (form === 'aiask') { e.preventDefault(); aiAsk(e.target.q.value); return; }
     if (form === 'hsave' || form === 'hmanual') {
       e.preventDefault();
       if (form === 'hmanual') {
@@ -3880,7 +4052,7 @@
     liveChart(a);
     loadChart(a.yt);
   }, 10000);
-  setInterval(function () { if (document.visibilityState === 'visible' && !/settings|alert|ind|guide|hold|notice|dev|feedback/.test(location.hash)) loadFeed(); }, 60000);
+  setInterval(function () { if (document.visibilityState === 'visible' && !/settings|alert|ind|guide|hold|notice|dev|feedback|#\/ai(\/|$)/.test(location.hash)) loadFeed(); }, 60000);
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('sw.js').catch(function () {});
   }
