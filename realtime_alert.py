@@ -1151,8 +1151,8 @@ def morning_brief(book, state, card, now):
     return out, lines
 
 
-def brief_push(data, lines):
-    """아침 브리핑 푸시 한 줄 요약: 지수 등락 + 시장 흐름 + 새 타점 수"""
+def brief_push(data, lines, dig=None):
+    """아침 브리핑 푸시 한 줄 요약: 지수 등락 + 시장 흐름 + 새 타점 수 (+ AI 요약 3줄이 있으면 아래에)"""
     by = {x["name"]: x for x in data["idx"]}
     parts = [f"{n} {by[n]['chg']:+.1f}%" for n in ("S&P500", "나스닥", "코스피", "비트코인") if n in by]
     flow = data.get("flow") or {}
@@ -1160,7 +1160,10 @@ def brief_push(data, lines):
         parts.append("흐름 " + "·".join(f"{MARKET_KO[m]} {'상승세' if ok else '약세'}" for m, ok in flow.items()))
     a = data["alerts"]
     parts.append(f"새 타점 매수 {a['buy']}·매도 {a['sell']}")
-    return {"title": lines[0], "body": " · ".join(parts), "url": "./#/", "tag": "brief-" + data["day"]}
+    body = " · ".join(parts)
+    if dig:
+        body += "\n" + "\n".join(ln.strip() for ln in dig.splitlines() if ln.strip())[:240]
+    return {"title": lines[0], "body": body, "url": "./#/", "tag": "brief-" + data["day"]}
 
 
 def kakao_chunks(lines, limit=200):
@@ -1845,7 +1848,11 @@ def main():
     if brief and app_bridge.enabled():
         try:
             app_bridge.put_kv("brief", brief[0])
-            brief_pushed = app_bridge.push_brief(brief_push(brief[0], brief[1]), now)
+            dig = app_bridge.ai_digest()            # AI 시장 요약 3줄 (실패하면 빼고 보냄)
+            if dig:
+                brief[1].extend(["", "AI 요약 (틀릴 수 있어요)"] + [ln.strip() for ln in dig.splitlines() if ln.strip()])
+            log(f"아침 브리핑 AI 요약 {'붙임' if dig else '없음'}")
+            brief_pushed = app_bridge.push_brief(brief_push(brief[0], brief[1], dig), now)
         except Exception as e:
             log(f"아침 브리핑 앱 저장·푸시 실패 ({app_bridge.why(e)})")
 

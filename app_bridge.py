@@ -135,6 +135,21 @@ def get_kv(key):
     return rows[0]["value"] if rows else None
 
 
+def ai_digest():
+    """아침 브리핑에 붙일 AI 시장 요약 3줄. 서버(ask-ai)가 만들어 kv에 저장하고 글을 돌려줘요. 실패하면 None"""
+    try:
+        tok = get_kv("ai_cron_tok")
+        if not tok:
+            return None
+        r = requests.post(f"{URL}/functions/v1/ask-ai", timeout=75, headers={"Content-Type": "application/json"},
+                          data=json.dumps({"act": "digest", "dev": "0" * 32, "tok": tok}))
+        j = r.json() if r.ok else {}
+        t = (j.get("text") or "").strip() if j.get("ok") else ""
+        return t or None
+    except Exception:
+        return None
+
+
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 MKS = ("kr", "us", "crypto")
 OWNER_POS = []                                   # owner_holds()가 채움: [{yt, name, market, qty, avg}] (마감 요약용)
