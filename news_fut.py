@@ -615,9 +615,18 @@ def recap_job(rt, book, now):
             pass
     ab.put_kv("recap", data)
     body = recap_lines(data)
+    ai = ""
+    if kind == "close":                     # 마감 요약에는 AI 요약 3줄도 (실패하면 빼고 보냄)
+        dig = ab.ai_digest("close")
+        if dig:
+            data["ai"] = dig[:600]
+            data["ai_at"] = datetime.now(timezone.utc).isoformat()
+            ab.put_kv("recap", data)
+            body += "\n" + "\n".join(ln.strip() for ln in dig.splitlines() if ln.strip())[:240]
+        ai = f" · AI 요약 {'붙임' if dig else '없음'}"
     sent = ab.push_brief({"title": f"{title} {k:%m/%d}({rt.WEEKDAY_KO[k.weekday()]})", "body": body,
                           "url": "./#/", "tag": f"recap-{kind}-{day}"}, now, pref="recap", market="kr")
-    return f"{'점심' if kind == 'mid' else '마감'} 요약 (푸시 {sent}건)"
+    return f"{'점심' if kind == 'mid' else '마감'} 요약 (푸시 {sent}건{ai})"
 
 
 # ---------- 실행 ----------
