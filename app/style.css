@@ -1245,3 +1245,32 @@ html[data-theme="dark"] .aiintro .aiic { background: #24233F; color: #A5A4FF; }
 .aibad { border-top: 1px solid var(--line); padding: 8px 0; }
 .aibad p { margin: 4px 0; font-size: 14px; line-height: 1.55; }
 .aibad details summary { font-size: 13px; color: var(--sub); cursor: pointer; padding: 4px 0; }
+
+/* 투자자별 매매 (홈 '오늘 시장') · 종목 수급 표 */
+.inv .ivm { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--chip); }
+.inv .ivh { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.inv .ivh b { font-size: 15px; } .inv .ivh span { font-size: 13px; color: var(--sub); }
+.inv .ivr { display: grid; grid-template-columns: 44px minmax(0, 1fr) 72px; align-items: center; gap: 8px; font-size: 14px; }
+.inv .ivw { color: var(--sub); }
+.inv .ivr > b { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+.inv .ivbar { display: grid; grid-template-columns: 1fr 1fr; height: 12px; }
+.inv .ivbar .l { display: flex; justify-content: flex-end; border-right: 1.5px solid var(--line); }
+.inv .ivbar .r { display: flex; justify-content: flex-start; }
+.inv .ivbar i { display: block; height: 100%; min-width: 2px; }
+.inv .ivbar .l i { background: var(--blue); border-radius: 6px 0 0 6px; }
+.inv .ivbar .r i { background: var(--red); border-radius: 0 6px 6px 0; }
+.inv .ivtags { display: flex; flex-wrap: wrap; gap: 4px; }
+.inv .ivtags i { font-style: normal; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+.inv .ivtags i.up { background: var(--red-bg); color: var(--red-ink); } .inv .ivtags i.dn { background: var(--blue-bg); color: var(--blue-ink); }
+.inv .iv5h { font-size: 13px; font-weight: 700; color: var(--sub); margin-bottom: 4px; }
+.ivt, .flowt { display: grid; grid-template-columns: minmax(52px, auto) repeat(var(--n, 3), minmax(0, 1fr)); gap: 4px 8px; font-size: 13.5px; align-items: baseline; }
+.ivt > span, .flowt > span { color: var(--sub); }
+.ivt > span.fh, .flowt > span.fh { text-align: right; font-size: 12.5px; color: var(--mut); }
+.ivt > b, .flowt > b { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; white-space: nowrap; }
+.ivt > b.red, .flowt > b.red { color: var(--red-ink); } .ivt > b.blue, .flowt > b.blue { color: var(--blue-ink); }
+.flowt > b.mut { color: var(--mut); font-weight: 500; }
+.flowt { padding: 6px 0 8px; border-bottom: 1px solid var(--chip); }
+.inv .ivmore summary { font-size: 13.5px; color: var(--sub); cursor: pointer; padding: 2px 0; }
+.inv .ivhist { margin-top: 8px; } .inv .ivhist > b { font-size: 13.5px; display: block; margin-bottom: 4px; }
+.inv .ivnote { margin: 0; line-height: 1.5; }
+.inv .ivnote .red { color: var(--red-ink); } .inv .ivnote .blue { color: var(--blue-ink); }
