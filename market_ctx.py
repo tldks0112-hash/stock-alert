@@ -153,6 +153,7 @@ def _flow_api(code):
         low = {k.lower(): k for k in it}
         fk = next((low[k] for k in low if "foreign" in k and "purebuy" in k), None)
         ok_ = next((low[k] for k in low if "organ" in k and "purebuy" in k), None)
+        pk = next((low[k] for k in low if ("individual" in k or "personal" in k) and "purebuy" in k), None)
         dk = next((low[k] for k in ("bizdate", "localtradeddate", "tradedate", "date") if k in low), None)
         if not (fk and ok_ and dk):
             continue
@@ -162,7 +163,8 @@ def _flow_api(code):
         d = re.sub(r"\D", "", str(it[dk]))[:8]
         if f is None or i is None or len(d) != 8:
             continue
-        rows.append({"d": d, "f": f, "i": i, "c": _num(it.get(ck)) if ck else None, "v": _num(it.get(vk)) if vk else None})
+        rows.append({"d": d, "f": f, "i": i, "p": _num(it[pk]) if pk else None,
+                     "c": _num(it.get(ck)) if ck else None, "v": _num(it.get(vk)) if vk else None})
     return rows
 
 
@@ -210,12 +212,13 @@ def flow_eval(rows, price=None):
             return 0
         n = 0
         for r in rows:
-            if np.sign(r[k]) != s0:
+            if r.get(k) is None or np.sign(r[k]) != s0:
                 break
             n += 1
         return int(n * s0)
 
     f5, i5 = sum(r["f"] for r in rows[:5]), sum(r["i"] for r in rows[:5])
+    has_p = all(r.get("p") is not None for r in rows[:5])           # 개인 (네이버 모바일 자료에만 있어요)
     c0, c5 = rows[0].get("c"), rows[5].get("c")
     pr5 = (c0 / c5 - 1) if c0 and c5 else None
     vols = [r["v"] for r in rows if r.get("v")]
@@ -226,6 +229,7 @@ def flow_eval(rows, price=None):
         agree = ("up_ok" if net > 0 else "up_weak") if pr5 >= 0 else ("dn_buy" if net > 0 else "dn_ok")
     return {"day": rows[0]["d"], "f1": eok(rows[0]["f"]), "i1": eok(rows[0]["i"]), "f5": eok(f5), "i5": eok(i5),
             "fs": streak("f"), "is": streak("i"), "pr5": round(pr5 * 100, 1) if pr5 is not None else None,
+            **({"p1": eok(rows[0]["p"]), "p5": eok(sum(r["p"] for r in rows[:5])), "ps": streak("p")} if has_p else {}),
             "vr": round(vr, 2) if vr else None, "spike": bool(vr and vr >= 2), "agree": agree,
             "ok": not (f5 < 0 and i5 < 0)}
 
