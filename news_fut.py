@@ -915,10 +915,12 @@ def digest_msg(rt, label, name, top):
     """한 종목 카톡 한 통 (200자 안): 핵심 1~2개 + 첫 기사 한 줄 요약"""
     head = f"📰 {label} · {name}"
     nums = ["①", "②"]
+    ks = ab.ai_tones([(name, a["t"]) for _, a, _ in top[:2]])      # 호재 · 악재는 AI가 이 종목 입장에서 (실패하면 낱말 규칙)
+    tones = [(k if k in ("good", "bad") else None) if k else news_tone(a["t"], a.get("d")) for k, (_, a, _) in zip(ks, top[:2])]
     for take, lead in ((2, True), (2, False), (1, True), (1, False)):
         lines = [head]
         for i, (_, a, n) in enumerate(top[:take]):
-            tn = {"good": "[호재] ", "bad": "[악재] "}.get(news_tone(a["t"], a.get("d")), "")
+            tn = {"good": "[호재] ", "bad": "[악재] "}.get(tones[i] if i < len(tones) else None, "")
             lines.append(f"{nums[i]} {tn}{_short(a['t'], [name])}" + (f" ({n}곳)" if n >= 2 else ""))
             if i == 0 and lead:
                 lines.append("")                        # 자리

@@ -135,6 +135,21 @@ def get_kv(key):
     return rows[0]["value"] if rows else None
 
 
+def ai_tones(items):
+    """기사 호재 · 악재 AI 판정 [(대상 이름, 제목)] → ['good' | 'bad' | 'none' | None, ...]. 실패하면 모두 None (낱말 규칙으로 대신)"""
+    try:
+        tok = get_kv("ai_cron_tok")
+        if not tok or not items:
+            return [None] * len(items or [])
+        r = requests.post(f"{URL}/functions/v1/ask-ai", timeout=45, headers={"Content-Type": "application/json"},
+                          data=json.dumps({"act": "tone", "dev": "0" * 32, "tok": tok,
+                                           "items": [{"subj": s_, "t": t_} for s_, t_ in items][:30]}))
+        ks = (r.json() or {}).get("ks") if r.ok else None
+        return list(ks) + [None] * (len(items) - len(ks)) if isinstance(ks, list) else [None] * len(items)
+    except Exception:
+        return [None] * len(items or [])
+
+
 def ai_digest(kind="morning"):
     """AI 시장 요약 3줄 (kind: 'morning' 아침 브리핑 · 'close' 국장 마감 요약).
     서버(ask-ai)가 만들어 글을 돌려줘요 (아침 것은 kv에도 저장). 실패하면 None"""
