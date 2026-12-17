@@ -432,13 +432,42 @@
     return out.length ? '<div class="xtags">' + out.join('') + '</div>' : '';
   }
   function xRow(label, val, note) { return '<div class="xrow"><span>' + label + '</span><b>' + val + '</b>' + (note ? '<em>' + note + '</em>' : '') + '</div>'; }
+  function invRows(yt) { var c = krCode(yt), V = S.invs; return c && V && V.rows && V.rows[c] && V.rows[c].length ? V.rows[c] : null; }
+  function invFresh(yt, base) {            // 서버가 새 날 자료가 올라오면 바로 받아 둔 종목 수급 → flowRows 모양 (거래량 · 주가 비교는 원래 값)
+    var R = invRows(yt);
+    if (!R) return base || null;
+    var s5 = function (k) { return R.slice(0, 5).reduce(function (a, x) { return a + (Number(x[k]) || 0); }, 0); };
+    var st = function (k) { var s0 = Math.sign(Number(R[0][k]) || 0), n = 0; if (!s0) return 0; for (var i = 0; i < R.length && Math.sign(Number(R[i][k]) || 0) === s0; i++) n++; return s0 * n; };
+    var o = {}; for (var k in (base || {})) o[k] = base[k];
+    o.d = R[0].d; o.p1 = Number(R[0].p); o.f1 = Number(R[0].f); o.i1 = Number(R[0].i);
+    o.p5 = s5('p'); o.f5 = s5('f'); o.i5 = s5('i'); o.ps = st('p'); o.fs = st('f'); o.is = st('i');
+    return o;
+  }
+  function invYts() {                      // 수급을 챙겨 볼 국장 종목: 보유 → 최근 알림 순 (최대 30)
+    var out = [], seen = {}, add = function (yt, name, id) { if (krCode(yt) && !seen[yt]) { seen[yt] = 1; out.push({ yt: yt, name: name, id: id }); } };
+    holds().forEach(function (h) { if (h.market === 'kr') add(h.yt, h.name); });
+    ((S.feed && S.feed.alerts) || []).forEach(function (a) { if (a.market === 'kr') add(a.yt, a.name, a.id); });
+    return out.slice(0, 30);
+  }
+  function loadInvs(yts) {                 // 종목별 투자자 수급 (5분마다 · 새 종목이 보이면 바로)
+    if (!LIVE || !code() || S.invLoading) return;
+    var want = (yts || []).filter(function (y) { return krCode(y); }), V = S.invs, have = (V && V.yts) || [];
+    var miss = want.filter(function (y) { return have.indexOf(y) < 0; });
+    if (V && !miss.length && Date.now() - V.got < 5 * 60e3) return;
+    var all = have.concat(miss).slice(-40);
+    if (!all.length) return;
+    S.invLoading = true;
+    rpc('app_inv_stocks', { p_code: code(), p_yts: all }).then(function (d) {
+      S.invs = { got: Date.now(), yts: all, rows: (d && d.rows) || {}, tgt: d && d.tgt }; S.invLoading = false; render();
+    }).catch(function () { S.invLoading = false; S.invs = { got: Date.now(), yts: all, rows: (V && V.rows) || {} }; });
+  }
   function flowRows(fl) {                 // 종목 수급: 개인 · 외국인 · 기관을 한 표로
     if (!fl) return '';
     var who = (fl.p5 != null ? [['p', '개인']] : []).concat([['f', '외국인'], ['i', '기관']]);
     var cell = function (v) { return '<b class="' + tone(v) + '">' + eok(v) + '</b>'; };
     var stc = function (n) { return n && Math.abs(n) >= 2 ? '<b class="' + (n > 0 ? 'red' : 'blue') + '">' + Math.abs(n) + '일 ' + (n > 0 ? '매수' : '매도') + '</b>' : '<b class="mut">-</b>'; };
     return '<div class="flowt" style="--n:' + who.length + '"><span></span>' + who.map(function (w) { return '<span class="fh">' + w[1] + '</span>'; }).join('') +
-      '<span>어제</span>' + who.map(function (w) { return cell(fl[w[0] + '1']); }).join('') +
+      '<span>' + (fl.d ? mmdd(fl.d) : '어제') + '</span>' + who.map(function (w) { return cell(fl[w[0] + '1']); }).join('') +
       '<span>5일 합계</span>' + who.map(function (w) { return cell(fl[w[0] + '5']); }).join('') +
       '<span>연속</span>' + who.map(function (w) { return stc(fl[w[0] + 's']); }).join('') + '</div>' +
       (fl.vr ? xRow('거래량', fl.spike ? '<span class="red">급증 · 평소 ' + fl.vr.toFixed(1) + '배</span>' : '평소 ' + fl.vr.toFixed(1) + '배', '') : '') +
@@ -467,7 +496,9 @@
       '<p class="small xnote">돌파 뒤 다음 날까지 다시 저항선 아래로 내려오면 매수 신호를 취소하고 알려 드려요.</p>');
     if (x.ev && x.ev.length) parts.push('<h3 class="sub-h">경제 일정 · 실적 발표</h3>' + x.ev.map(function (e) { return xRow(esc(e.n), evWhen(e.t), e.lvl >= 2 ? '<span class="warn-t">발표 전후 매수 주의</span>' : '주의'); }).join('') +
       '<p class="small xnote">발표 직전에는 차트 지표만으로 사면 위험해요. 발표 결과에 따라 크게 움직일 수 있어요.</p>');
-    if (x.flow) parts.push('<h3 class="sub-h">투자자별 수급 <small>네이버 증권 · 어제까지 · 억 원</small></h3>' + flowRows(x.flow));
+    var xf = a.market === 'kr' ? invFresh(a.yt, x.flow) : x.flow;
+    if (a.market === 'kr' && krCode(a.yt)) setTimeout(function () { loadInvs([a.yt]); }, 0);
+    if (xf) parts.push('<h3 class="sub-h">투자자별 수급 <small>네이버 증권 · ' + (xf.d ? mmdd(xf.d) + '까지' : '어제까지') + ' · 억 원</small></h3>' + flowRows(xf));
     if (x.lev) parts.push('<h3 class="sub-h">레버리지 ETF 위험</h3>' + levRows(x.lev));
     var T = S.feed && S.feed.sig && S.feed.sig.tk && a.yt ? S.feed.sig.tk[a.yt] : null;
     if (T && T.n) parts.push('<h3 class="sub-h">이 종목 지난 신호 실제 성적</h3>' + xRow('신호', T.n + '번', T.done < T.n ? (T.n - T.done) + '번은 아직 진행 중' : '') +
@@ -856,12 +887,27 @@
     var sum5 = function (R, k) { return R.slice(0, 5).reduce(function (a, x) { return a + (Number(x[k]) || 0); }, 0); };
     var t5 = '<div class="ivt" role="table"><span></span>' + INV_WHO.map(function (w) { return '<span class="fh">' + w[1] + '</span>'; }).join('') +
       mk.map(function (m) { var R = V[m[0]]; return '<span>' + m[1] + '</span>' + INV_WHO.map(function (w) { var v = sum5(R, w[0]); return '<b class="' + tone(v) + '">' + won(v) + '</b>'; }).join(''); }).join('') + '</div>';
+    var IY = invYts();
+    if (IY.length) setTimeout(function () { loadInvs(IY.map(function (x) { return x.yt; })); }, 0);
+    var five = S.invMode === '5', srows = IY.filter(function (x) { return invRows(x.yt); }), sd = '';
+    srows.forEach(function (x) { var d = invRows(x.yt)[0].d; if (d > sd) sd = d; });
+    var showN = S.invAll ? 30 : 6;
+    var stocks = !IY.length ? '' : '<div class="ivs"><div class="ivsh"><b>종목별 수급</b><span class="seg sm" role="group" aria-label="기간">' +
+      '<button type="button" data-act="invmode" data-v="d"' + (five ? '' : ' class="on" aria-pressed="true"') + '>하루</button><button type="button" data-act="invmode" data-v="5"' + (five ? ' class="on" aria-pressed="true"' : '') + '>5일 합계</button></span></div>' +
+      (srows.length ? '<div class="ivt ivst"><span class="fh l">' + (sd ? mmdd(sd) + (five ? '까지' : '') : '') + '</span>' + INV_WHO.map(function (w) { return '<span class="fh">' + w[1] + '</span>'; }).join('') +
+        srows.slice(0, showN).map(function (x) {
+          var R = invRows(x.yt), v = function (k) { return five ? R.slice(0, 5).reduce(function (a, r) { return a + (Number(r[k]) || 0); }, 0) : Number(R[0][k]); };
+          var nm = '<span class="nm">' + (x.id ? '<a href="#/alert/' + x.id + '">' + esc(x.name) + '</a>' : esc(x.name)) + (R[0].d < sd ? ' <small>' + mmdd(R[0].d) + '</small>' : '') + '</span>';
+          return nm + INV_WHO.map(function (w) { var n = v(w[0]); return '<b class="' + tone(n) + '">' + eok(n) + '</b>'; }).join('');
+        }).join('') + '</div>' + (srows.length > 6 ? '<button type="button" class="more" data-act="invall">' + (S.invAll ? '접기' : '모두 보기 (' + srows.length + '종목)') + '</button>' : '')
+        : '<p class="small" style="margin:4px 0">' + (S.invLoading || !S.invs ? '불러오는 중이에요…' : '아직 받은 자료가 없어요. 몇 분 뒤 다시 열어 주세요.') + '</p>') +
+      '<p class="small ivnote">종목별 수급은 거래소가 장이 끝난 뒤 하루 한 번 집계해요(억 원). 새 날 자료가 올라오면 5분 안에 바뀌어요.</p></div>';
     var hist = mk.map(function (m) {
       return '<div class="ivhist"><b>' + m[1] + '</b><div class="ivt"><span></span>' + INV_WHO.map(function (w) { return '<span class="fh">' + w[1] + '</span>'; }).join('') +
         V[m[0]].slice(0, 10).map(function (r) { return '<span>' + mmdd(r.d) + '</span>' + INV_WHO.map(function (w) { return '<b class="' + tone(r[w[0]]) + '">' + won(Number(r[w[0]])) + '</b>'; }).join(''); }).join('') + '</div></div>';
     }).join('');
     return '<section class="card inv"><div class="line"><h2>👥 투자자별 매매</h2><span class="small">' + when + ' <button class="x" data-act="invhide" aria-label="오늘 닫기">' + ICON.x + '</button></span></div>' +
-      blocks + '<div class="iv5"><div class="iv5h">최근 5거래일 합계</div>' + t5 + '</div>' +
+      blocks + '<div class="iv5"><div class="iv5h">최근 5거래일 합계</div>' + t5 + '</div>' + stocks +
       '<details class="ivmore"' + (S.ivOpen ? ' open' : '') + '><summary>날짜별로 보기 (최근 10거래일)</summary>' + hist + '</details>' +
       '<p class="small ivnote">순매수 = 산 돈 − 판 돈이에요. <span class="red">빨강</span>은 더 많이 샀고, <span class="blue">파랑</span>은 더 많이 팔았어요. 네이버 증권 자료, 장중에는 5분마다 바뀌어요.</p></section>';
   }
@@ -1192,10 +1238,10 @@
     if (!rows) return '';
     return '<div class="peerbox"><div class="ph">다른 투자자 예상 평단 <small>추정 · 참고용</small></div>' + rows + '</div>';
   }
-  function holdX(an, open) {               // 보유 카드: 국장 수급 · 레버리지 ETF 위험
-    var out = '', fl = an.flow, L = an.lev;
+  function holdX(an, open, yt) {           // 보유 카드: 국장 수급 · 레버리지 ETF 위험
+    var out = '', fl = yt && krCode(yt) ? invFresh(yt, an.flow) : an.flow, L = an.lev;
     if (fl) out += '<div class="line havg"><span>수급 5일 <small class="small">' + (fl.p5 != null ? '개인 · ' : '') + '외국인 · 기관</small></span><b>' + (fl.p5 != null ? '<span class="' + tone(fl.p5) + '">' + eok(fl.p5) + '</span> · ' : '') + '<span class="' + tone(fl.f5) + '">' + eok(fl.f5) + '</span> · <span class="' + tone(fl.i5) + '">' + eok(fl.i5) + '</span>' + (fl.spike ? ' <i class="red">거래량 급증</i>' : '') + '</b></div>' +
-      (open ? '<div class="xbox">' + flowRows(fl) + '</div>' : fl.agree === 'up_weak' ? '<p class="small warn-t" style="margin:0">' + AGREE_KO.up_weak + '</p>' : '');
+      (open ? '<div class="xbox">' + (fl.d ? '<p class="small xnote" style="margin:0 0 4px">' + mmdd(fl.d) + '까지 · 억 원</p>' : '') + flowRows(fl) + '</div>' : fl.agree === 'up_weak' ? '<p class="small warn-t" style="margin:0">' + AGREE_KO.up_weak + '</p>' : '');
     if (L) out += '<div class="levbox"><b>레버리지 ' + Math.abs(L.x) + '배' + (L.x < 0 ? ' 인버스' : '') + (L.base ? ' · ' + esc(L.base) : '') + '</b><span>하루 ±' + (L.sd != null ? L.sd.toFixed(1) : '-') + '% · 최악의 하루 ' + (L.worst != null ? L.worst.toFixed(0) : '-') + '%' + (L.drag != null ? ' · 한 달 변동성 손실 약 -' + L.drag.toFixed(1) + '%' : '') + '</span>' +
       (open ? '<div class="xbox">' + levRows(L) + '</div>' : '<span class="small">오래 들고 있으면 지수가 제자리여도 손해가 날 수 있어요</span>') + '</div>';
     return out;
@@ -1354,7 +1400,7 @@
       '<span class="am">' + tag + (tag ? '<span class="dotsep" aria-hidden="true">·</span>' : '') + esc(src) + '<span class="dotsep" aria-hidden="true">·</span>' + since(x.at) + (o.th ? '<span class="dotsep" aria-hidden="true">·</span>' + esc(o.th) + ' 분야' : '') + '</span>' +
       '<span class="at">' + brk + esc(title) + '</span>' + (o.lead && x.lead ? '<span class="al">' + esc(x.lead) + '</span>' : '') + '</a>';
   }
-  function issueList(iss, n, nm) {        // 종목 '오늘의 이슈' (기사 여러 곳이 다룬 것 · 호재 · 악재는 제목 낱말로 판단)
+  function issueList(iss, n, nm) {        // 종목 '오늘의 이슈' (기사 여러 곳이 다룬 것 · 호재 · 악재는 AI가 종목 기준으로 판단)
     var xs = iss && iss.items ? iss.items.filter(function (x) { return x && x.t && /^https:\/\//.test(x.u || ''); }) : [];
     if (!xs.length) return '';
     if (n === 1) xs = xs.slice().sort(function (a, b) { return (b.k ? 1 : 0) - (a.k ? 1 : 0); });
@@ -1384,7 +1430,7 @@
     return '<section class="card issuecard"><div class="line"><h2>오늘의 종목 이슈</h2><span class="small">지난 24시간</span></div>' +
       '<div class="isshead">' + bar + '<p class="small"><b>' + rows.length + '종목</b> · <span class="red">호재 ' + g + '</span> · <span class="blue">악재 ' + b + '</span></p></div>' +
       rows.map(grp).join('') +
-      '<p class="small isnote">여러 언론이 함께 다룬 기사만 골랐어요. 호재·악재는 제목 낱말로 판단한 참고 표시예요 · 6시간마다 새로 봐요</p></section>';
+      '<p class="small isnote">여러 언론이 함께 다룬 기사만 골랐어요. 호재·악재는 AI가 이 종목 입장에서 제목을 보고 가린 참고 표시예요 · 6시간마다 새로 봐요</p></section>';
   }
   function topIssue(hs) {                  // 한줄 이슈: 여러 곳이 다룬 최근 기사 하나 — 낮엔 국장, 밤엔 미장 쪽을 먼저
     if (!hs || !hs.length) return null;
@@ -1482,7 +1528,7 @@
     var ni = nws && nws.items;
     var scoreLine = an.axes && score != null ? '<div class="line hscore"><span>종합 점수 <small class="small">참고용 · 종목 분석에서 자세히</small></span><b class="' + (score >= 70 ? 'red' : score < 40 ? 'blue' : '') + '">' + score + '점 · ' + (score >= 70 ? '높은 편' : score >= 40 ? '중간' : '낮은 편') + '</b></div>' : '';
     var iss = issueFresh(nws && nws.issues);
-    var body = extRow(h) + (m === 'kr' ? nightLine(krCode(h.yt) || h.code, +h.avg) : '') + (open ? holdChart(h, an) : srSpark(an, m)) + srProb(an.sr, m, !open) + mine + peerRows(h, an, open) + holdX(an, open) + (open ? glance : scoreLine + probLine(probFor(prob, h, an))) +
+    var body = extRow(h) + (m === 'kr' ? nightLine(krCode(h.yt) || h.code, +h.avg) : '') + (open ? holdChart(h, an) : srSpark(an, m)) + srProb(an.sr, m, !open) + mine + peerRows(h, an, open) + holdX(an, open, h.yt) + (open ? glance : scoreLine + probLine(probFor(prob, h, an))) +
       (!open ? (iss ? issueList(iss, 1) : ni && ni.length ? newsList(ni, 1) : '') : '');
     var more = '';
     if (open) {
@@ -1551,7 +1597,7 @@
   }
   function pageHold() {
     var list = holds(), D = S.han && S.han.data, an = (D && D.an) || {}, prob = D && D.prob, NW = (D && D.news) || {};
-    if (list.length) setTimeout(function () { loadHold(false); loadPA(false); }, 0);
+    if (list.length) setTimeout(function () { loadHold(false); loadPA(false); loadInvs(list.filter(function (h) { return h.market === 'kr'; }).map(function (h) { return h.yt; })); }, 0);
     var sel = hind();
     var chips = '<div class="picks">' + HIND.map(function (q) {
       var on = sel.indexOf(q[0]) >= 0;
@@ -3468,7 +3514,7 @@
       sec('타점노트는 이런 앱이에요', '<p>국장·미장·코인에서 정해진 규칙(지표 10가지 + 안전 점검)에 맞는 자리가 생기면 알려 줘요. 사람이 고르는 추천이 아니라 규칙대로 계산한 <b>참고 정보</b>예요.</p>') +
       sec('🔴 매수 알림 읽는 법', li(['<b>매수 기준가</b>: 이 가격 근처나 아래에서 사요. 지금 가격이 많이 위면 기다려요.', '<b>손절가</b>: 여기에 닿으면 팔아서 손실을 작게 끊어요. 가장 중요해요.', '<b>1차 매도</b>: 여기서 절반을 팔고, 남은 절반은 손절가를 산 가격으로 올려요.', '<b>나머지</b>: 오른 뒤 고점에서 정해진 만큼 빠지면 팔아요.', '<b>안전 점검</b>: 시장 흐름·추세·눌림·변동성·실적·과거 성적 6가지 중 몇 개를 통과했는지예요. 지표 설정의 <b>안정성 %</b>와는 다른 거예요.', '<b>추가 점검</b>: 시장 추세(상승장·횡보장·하락장), 경제 일정(CPI·PCE·FOMC·반도체 실적), 국장 외국인·기관 수급, 돌파 때 거래량, 레버리지 ETF 위험을 한 번 더 봐요. 걸리면 카드에 노란 표시가 붙어요. 돌파 매수 뒤 다시 내려오면 <b>매수 신호 취소</b> 알림이 와요.', '<b>신호 강도</b>: 지표 10가지 중 몇 %가 맞았는지예요. 60%면 10가지 중 6가지가 맞은 거예요.'])) +
       sec('🔵 매도 알림', '<p>이미 갖고 있는 종목이 약해질 때 와요. 기본으로는 <b>최근 7일 안에 매수 알림이 나간 종목</b>과 실전 기록·내 보유에 수량을 넣은 종목만 보여 줘요. 다른 종목도 갖고 있다면 설정에서 <b>모든 종목 매도 알림</b>을 켜세요. 과거 기록에서 3일 뒤 실제로 내린 건 절반 정도라 참고만 하세요.</p>') +
-      sec('AI에게 묻기', '<ul><li>타점 화면 위 <b>AI에게 묻기</b>를 누르고 궁금한 걸 적어요. 앱이 가진 타점 알림·지금 가격·뉴스 제목·선물 흐름·지수·일정을 읽고 쉬운 말로 설명해 줘요.</li><li>질문에 종목 이름(삼성전자, 엔비디아, 비트코인 등)을 넣거나 타점 상세·보유 종목 분석에서 들어가면 그 종목의 알림·가격·뉴스를 같이 봐요.</li><li>한 사람당 질문 횟수 제한은 없어요. 다만 무료로 쓰는 AI라 앱 전체로 하루에 쓸 수 있는 양이 정해져 있어서, 질문이 많이 몰린 날은 잠시 쉬어요.</li><li>사라·팔라 같은 권유나 앞으로의 가격 예측은 하지 않아요. 판단에 쓸 재료만 정리해 줘요. AI 답은 틀릴 수 있으니 숫자는 차트에서 한 번 더 확인하세요.</li><li>최근 7일 타점 상세 화면에는 <b>AI 해설</b>이, 아침 브리핑과 국장 마감 요약에는 <b>AI 요약 3줄</b>이 붙어요. 해설은 알림이 뜨면 1~2분 안에 미리 만들어 두고, 알림마다·하루마다 한 번 만들어 모두가 같은 글을 봐요.</li><li>이상한 답은 <b>신고</b>를 눌러 주세요. 질문과 답은 14일 뒤 지워져요. 질문은 Google Gemini로 보내지니 개인정보는 적지 마세요.</li></ul>') +
+      sec('AI에게 묻기', '<ul><li>타점 화면 위 <b>AI에게 묻기</b>를 누르고 궁금한 걸 적어요. 앱이 가진 타점 알림·지금 가격·뉴스 제목·선물 흐름·지수·일정을 읽고 쉬운 말로 설명해 줘요.</li><li>질문에 종목 이름(삼성전자, 엔비디아, 비트코인 등)을 넣거나 타점 상세·보유 종목 분석에서 들어가면 그 종목의 알림·가격·뉴스를 같이 봐요.</li><li>한 사람당 질문 횟수 제한은 없어요. 다만 무료로 쓰는 AI라 앱 전체로 하루에 쓸 수 있는 양이 정해져 있어서, 질문이 많이 몰린 날은 잠시 쉬어요.</li><li>사라·팔라 같은 권유나 앞으로의 가격 예측은 하지 않아요. 판단에 쓸 재료만 정리해 줘요. AI 답은 틀릴 수 있으니 숫자는 차트에서 한 번 더 확인하세요.</li><li>뉴스의 <b>호재 · 악재</b> 표시도 AI가 그 종목 입장에서 가려요. 이름만 비슷하거나 지나가듯 나온 기사, 이유 없이 시세만 전하는 기사는 표시하지 않아요.</li><li>최근 7일 타점 상세 화면에는 <b>AI 해설</b>이, 아침 브리핑과 국장 마감 요약에는 <b>AI 요약 3줄</b>이 붙어요. 해설은 알림이 뜨면 1~2분 안에 미리 만들어 두고, 알림마다·하루마다 한 번 만들어 모두가 같은 글을 봐요.</li><li>이상한 답은 <b>신고</b>를 눌러 주세요. 질문과 답은 14일 뒤 지워져요. 질문은 Google Gemini로 보내지니 개인정보는 적지 마세요.</li></ul>') +
       sec('👥 투자자별 매매', li(['타점 화면 <b>오늘 시장</b>에 코스피·코스닥에서 <b>개인 · 외국인 · 기관</b>이 얼마나 사고팔았는지 막대로 보여 드려요. 오른쪽 빨강은 산 돈이 더 많은 <b>순매수</b>, 왼쪽 파랑은 판 돈이 더 많은 <b>순매도</b>예요.', '장중에는 5분마다 바뀌는 잠정치이고, 장이 끝나면 그날 마감 값으로 남아요. 같은 쪽으로 3일 넘게 이어지면 <b>몇 일 연속</b> 표시가 붙어요.', '아래에서 최근 5거래일 합계와 날짜별 10거래일 표도 볼 수 있어요.', '타점 상세의 <b>추가 점검</b>과 보유 종목 분석에는 그 종목의 개인 · 외국인 · 기관 수급(어제까지)이 한 표로 나와요.', '수급은 참고 자료예요. 외국인이 판다고 꼭 내리거나, 산다고 꼭 오르지는 않아요.'])) +
       sec('내 보유 탭', '<ul><li><b>+ 종목 추가</b>로 가진 종목을 넣어요. 국장·미장·코인 아무 종목이나 돼요. 수량과 평균 단가는 이 휴대폰에만 저장돼요 (설정에서 로그인하면 계정에도 저장).</li><li><b>확률 계산에 쓸 지표</b>를 고르면, 그 지표들이 지금과 같았던 지난 5년의 날들에서 1·5·20거래일 뒤 실제로 오른 비율을 보여 줘요.</li><li><b>표본 적음</b>이 붙으면 비슷한 날이 적어서 숫자가 흔들리기 쉬워요. 지표를 줄여 보세요.</li><li>상승 확률은 대부분 50% 근처예요. 평소 상승 비율과 비교해서 보세요. 미래를 보장하지 않아요.</li><li><b>…에서 보기</b>를 누르면 <b>설정 → 증권사 · 거래소 앱</b>에서 고른 앱이 열리고 종목 코드가 복사돼요. 주식 10곳, 코인은 국내 4곳·해외 5곳(바이낸스·바이비트·OKX·비트겟·코인베이스) 중에 고를 수 있어요.</li><li>미장 종목은 프리마켓·애프터마켓 때 시간외 가격을 카드 위에 따로 보여 줘요. 데이마켓(주간거래) 가격은 받을 수 있는 자료가 없어요.</li><li>종목을 지우면 아래에 <b>되돌리기</b>가 5초 동안 떠요. 보유·타점·월가 픽 화면은 맨 위에서 아래로 당기면 새로 불러와요.</li><li>카드 아래에 그 종목의 최근 뉴스 제목이 나와요. 1시간 안에 나온 기사에는 <b>속보</b>가 붙어요.</li><li><b>지금 상태</b>의 %는 지난 1년 중 오늘보다 약했던 날의 비율이에요. 80%면 1년 중 상위 20% 수준이에요.</li><li><b>종목 분석</b>을 누르면 <b>투자 원칙으로 보기</b>가 나와요. 상승 추세·신고가 돌파·실적 주도주·우량 기업·안전마진·성장 대비 적정가, 널리 알려진 6가지 원칙을 몇 % 충족하는지 보여 줘요. 특정 인물이나 단체와 관계없는 점검표예요.</li><li>가진 종목이 아니어도 수량 없이 넣으면 <b>관심</b> 묶음에 들어가요.</li><li>카드의 오각형은 상승 힘·안정감·가격 매력·성장성·재무 건강 5가지를 0~100으로 그린 거예요. 가운데 숫자는 평균(종합 점수)이고 참고용이에요.</li></ul>') +
       sec('시장 탭', li(['<b>24시간 시세</b>: 국장·미장이 닫힌 밤과 주말에도 바이낸스에서 24시간 거래되는 주식 선물 가격으로 장 마감 뒤 움직임을 보여 줘요. 국장·미장을 골라 보고, 누르면 차트가 열려요.', '<b>월가 픽</b>: 미국 큰 기관이 SEC에 낸 보유 공시(13F)를 모아 많이 산 종목을 보여 줘요.'])) +
@@ -4014,6 +4060,8 @@
     },
     devreplyon: function (t) { S.devReply = +t.dataset.v; render(); var ta = document.querySelector('form[data-form=devreply] textarea'); if (ta) ta.focus(); },
     devreplyoff: function () { S.devReply = null; render(); },
+    invmode: function (t) { S.invMode = t.dataset.v === '5' ? '5' : 'd'; render(); },
+    invall: function () { S.invAll = !S.invAll; render(); },
     invhide: function () { var V = S.feed && S.feed.inv, R = V && (V.KOSPI || V.KOSDAQ || []); if (R && R[0]) store.set(K.invHide, R[0].d); render(); },
     mvhide: function () { var M = S.feed && S.feed.movers; store.set(K.moversHide, ((M && M.at) || '').slice(0, 10)); render(); },
     mvpick: function (t) { S.hsel = { yt: t.dataset.v, code: t.dataset.c, name: t.dataset.n, market: t.dataset.m }; location.hash = '#/hold/add'; },
