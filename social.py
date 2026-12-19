@@ -170,10 +170,18 @@ def week_image(mon, sel, last, path="week.png"):
 def photo(path, caption=""):
     if DRY or not OWNER:
         print("(사진 안 보냄)", path); return
-    with open(path, "rb") as f:
-        r = requests.post(f"{TG}/sendPhoto", timeout=30, data={"chat_id": OWNER, "caption": caption[:1000]}, files={"photo": f})
-    if not r.ok:
-        print("사진 보내기 실패:", r.status_code, r.text[:200])
+    import time
+    for i in range(3):
+        try:
+            with open(path, "rb") as f:
+                r = requests.post(f"{TG}/sendPhoto", timeout=60, data={"chat_id": OWNER, "caption": caption[:1000]},
+                                  files={"photo": ("week.png", f, "image/png")})
+            if r.ok:
+                print("사진 보냄"); return
+            print("사진 보내기 실패:", r.status_code, r.text[:200])
+        except requests.RequestException as ex:
+            print("사진 보내기 재시도:", ex)
+        time.sleep(5 * (i + 1))
 
 
 def weekly_copy():
