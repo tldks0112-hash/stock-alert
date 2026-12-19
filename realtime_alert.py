@@ -123,6 +123,7 @@ KAKAO_ONLY = set()                              # 감시 목록에 없고 내 �
 CHART_SET = set()                               # 최근 3일 안에 앱 알림이 나온 종목 → 타점 상세 화면 차트(분·시·일·월)를 저장
 RECENT = []                                      # 최근 3일 앱 알림 (알림 뒤 최고·최저·지금 계산용)
 CANCELS = []                                     # 이번 실행에서 '돌파 실패 → 매수 신호 취소'된 알림
+BUY_OFF = set()                                  # 주간 연구에서 검증된 조합이 하나도 없어 매수 알림을 쉬는 시장 (kv 'presets'의 off)
 OWNER_BUY_ALL = bool(S.get("내알림_매수_전체", True))   # True: 내 알림(텔레그램)의 매수 타점은 감시 종목 전체, 매도 타점은 보유 종목만
 FAST_SEC = int(S.get("보유_빠른확인_초", 30))     # 내 보유 종목은 5분 실행 사이에도 이 간격(초)으로 다시 확인 (0이면 끔)
 FAST_UNTIL = int(S.get("보유_빠른확인_끝_초", 230))   # 한 번 실행에서 빠른 확인을 이어 갈 시간 (다음 5분 실행 전에 끝나게)
@@ -1568,6 +1569,8 @@ def check_ticker(market, t, names, category, daily, hourly, minute, now, force, 
         kblock, ablock, xlines, xinfo = [], [], [], {}
         if side == "buy":
             add = {}
+            if market in BUY_OFF:                   # 검증된 매수 조건이 없는 시장: 앱 · 내 알림 모두 쉬어요
+                hard.append("검증된 매수 조건이 없어 쉬는 중")
             try:
                 add, kblock, xhard, ablock, xlines, xinfo = extra_checks(market, t, category[t], d, m, trig, lv, score, now, ctx)
                 hard += xhard
@@ -1924,6 +1927,13 @@ def main():
     global KAKAO_RULES, MY_HOLD
     force = os.environ.get("FORCE") == "1" or "force" in sys.argv
     KAKAO_RULES = kakao_rules()
+    try:                                          # 주간 연구에서 검증된 매수 조합이 없는 시장은 매수 알림을 쉬어요
+        if app_bridge.enabled() and not S.get("매수_쉼_무시", False):
+            ps = app_bridge.get_kv("presets") or {}
+            base_p = next((p for p in ps.get("list") or [] if isinstance(p, dict) and p.get("id") == "추천"), {})
+            BUY_OFF.update(mk for mk, r in (base_p.get("rules") or {}).items() if isinstance(r, dict) and r.get("off"))
+    except Exception as e:
+        log(f"매수 쉼 시장 확인 실패 ({app_bridge.why(e)})")
     try:                                          # 텔레그램: 연결 전이면 봇에 온 '시작'을 찾아 연결
         base.tg_ready()
     except Exception:
@@ -2110,6 +2120,7 @@ def main():
         who = "매수 전체 · 매도 보유" if OWNER_BUY_ALL else "보유만"
         mode += f" · {who} {sum(len(v) for v in MY_HOLD.values())}종목" if MY_HOLD is not None else f" · {who} (계정 연결 전)"
     mode += f" · 아침 브리핑 (푸시 {brief_pushed}건)" if brief else ""
+    mode += (" · 매수 쉼 " + "·".join(MARKET_KO.get(m, m) for m in MARKETS if m in BUY_OFF)) if BUY_OFF else ""
     mode += hold_note
     print(f"확인 끝: 시장 {stats['markets']}곳 · 종목 {stats['checked']}개 · 실패 {stats['failed']}개{tail}{mode}")
     try:                                          # 개발자 화면용: 엔진 설정 · 최근 실행 기록 (공개 기록에는 안 남김)

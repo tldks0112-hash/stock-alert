@@ -155,6 +155,8 @@ def build(grids, prev, run, now=None):
     now = now or datetime.now(timezone.utc)
     prev_list = {p.get("id"): p for p in ((prev or {}).get("list") or []) if isinstance(p, dict)}
     out, changed, base_rows = [], [], {}
+    # 어떤 조합도 앞·뒤 절반 모두 이익이 아니면 그 시장 매수 알림은 쉬어요 (매주 다시 확인해서 검증되면 다시 켜요)
+    off = {m for m in MK_ORDER if grids.get(m) and not any(r.get("h1", 0) > 0 and r.get("h2", 0) > 0 for r in grids[m])}
     for pid, label in IDS:
         old = prev_list.get(pid) or {}
         old_rules = old.get("rules") if isinstance(old.get("rules"), dict) else {}
@@ -172,13 +174,23 @@ def build(grids, prev, run, now=None):
                 if m in old_rules:
                     rules[m] = old_rules[m]
                 continue
-            picks[m] = (row, tier)
             rules[m] = _rule(row)
             result[m] = _result(row)
-            if not kept:
+            if m in off:
+                rules[m]["off"] = True
+                if (old_rules.get(m) or {}).get("off") is not True:
+                    changed.append(f"{label} {MK_KO[m]} 쉼")
+                continue
+            picks[m] = (row, tier)
+            if not kept or (old_rules.get(m) or {}).get("off"):
                 changed.append(f"{label} {MK_KO[m]}")
         if pid == "추천":
             base_rows = {m: picks[m][0] for m in picks}
-        out.append({"id": pid, "label": label, "desc": _desc(pid, picks, base_rows), "rules": rules, "result": result})
+        desc = _desc(pid, picks, base_rows)
+        offs = [m for m in MK_ORDER if m in off and m in rules]
+        if offs:
+            desc = (desc + " " if desc else "") + (f"{_names(offs)}은 지난 백테스트에서 앞·뒤 절반 모두 이익인 조합이 하나도 없어서 "
+                                                   "매수 알림을 쉬어요. 매주 다시 확인해서 검증된 조합이 생기면 다시 켜요.")
+        out.append({"id": pid, "label": label, "desc": desc, "rules": rules, "result": result})
     return {"run": run, "half": True, "list": out, "made": now.isoformat(),
             "prev_run": (prev or {}).get("run"), "changed": changed}, changed

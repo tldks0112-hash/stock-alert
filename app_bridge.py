@@ -260,6 +260,8 @@ LEGACY_SCORE = 6                      # 예전 설정(등급만 고르던 때)�
 
 def passes(alert, rule):
     """매수 알림이 사용자가 켠 조건(rule)을 모두 통과하나. rule: {"score": 6, "need": ["시장", ...], "card": bool}"""
+    if alert.get("side") == "buy" and rule.get("off"):          # 검증된 조합이 없어 그 시장 매수 알림을 쉬는 중
+        return False
     if int(alert.get("score") or 0) < int(rule.get("score", LEGACY_SCORE)):
         return False
     if alert["side"] != "buy":
