@@ -1295,3 +1295,33 @@ html[data-theme="dark"] .aiintro .aiic { background: #24233F; color: #A5A4FF; }
 /* 개발자 화면 · 텔레그램 연결 */
 .tgsteps { margin: 8px 0 0; padding-left: 20px; line-height: 1.7; color: var(--sub); }
 .tg-ok { color: var(--ok); }
+/* 스윙 타점 */
+a.swcard { display: flex; flex-direction: column; gap: 6px; color: inherit; text-decoration: none; }
+.swcard h2 { margin: 0; font-size: 16px; }
+.swcard .swl { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; border-top: 1px solid var(--chip); min-width: 0; }
+.swcard .swl > span { font-size: 13px; color: var(--sub); }
+.swcard .swl > span b:not([class]) { color: var(--ink); }
+.swcard .swl > b { font-size: 15px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swintro p { margin: 0 0 8px; line-height: 1.6; color: var(--ink); }
+.swintro ul { margin: 0 0 8px; padding-left: 18px; line-height: 1.65; color: var(--sub); font-size: 14px; }
+.swintro p.small { margin: 0; color: var(--mut); }
+.swbox { display: flex; flex-direction: column; gap: 2px; }
+.swbox > .small { margin: 6px 0 0; line-height: 1.5; }
+.swrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 10px 0; border: 0; border-top: 1px solid var(--chip); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.swbox .sub-h + .swrow { border-top: 0; }
+.swrow.ro { cursor: default; }
+.swrow > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.swrow > span > b { font-size: 15px; color: var(--ink); }
+.swrow small { font-size: 13px; color: var(--mut); }
+.swrow .r { align-items: flex-end; text-align: right; flex-shrink: 0; }
+.swrow .r b { font-weight: 700; }
+.swbt { display: flex; flex-direction: column; margin: 8px 0 4px; }
+.swbt > div { display: grid; grid-template-columns: 1fr 64px 84px; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--chip); font-size: 14px; }
+.swbt > div > b { text-align: right; }
+.swbt > div > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.swbt > div > span small { font-size: 12px; color: var(--mut); line-height: 1.45; }
+.swbt .th { border-top: 0; padding: 0 0 4px; font-size: 12px; color: var(--mut); }
+.swbt .th span:not(:first-child) { text-align: right; }
+.swbt .bh { color: var(--sub); }
+.swbt .bh b { color: var(--sub); font-weight: 600; }
+.swlink { margin: 2px 0 6px; }
