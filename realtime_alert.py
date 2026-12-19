@@ -71,6 +71,10 @@ try:                                   # 매수가 도착 알림 (파일이 없�
     import buy_touch
 except ImportError:
     buy_touch = None
+try:                                   # 스윙 타점 (며칠~몇 주 보유 · 파일이 없어도 엔진은 그대로)
+    import swing_alert
+except Exception:
+    swing_alert = None
 try:                                   # 의견 답글 메일 (파일이 없어도 엔진은 그대로)
     import mailer
 except ImportError:
@@ -1847,16 +1851,17 @@ def hold_fast_loop(state, card, book, t_start, force=False):
     새 타점이 나오면 그 자리에서 바로 보내요 (같은 알림 간격 규칙은 그대로라 겹쳐 오지 않아요).
     일봉 · 시간봉은 처음 받은 것을 다시 쓰고 1분봉만 새로 받아요."""
     global fetch_many, FAST
-    if FAST_SEC <= 0 or force or not KAKAO_HOLD_ONLY or MY_HOLD is None:
+    swing_open = bool(swing_alert and any(p.get("status") == "open" for p in (swing_alert.load().get("pos") or [])))
+    if FAST_SEC <= 0 or force:
         return ""
-    if not OWNER_BUY_ALL and not any(MY_HOLD.values()):
+    if (not KAKAO_HOLD_ONLY or MY_HOLD is None or (not OWNER_BUY_ALL and not any(MY_HOLD.values()))) and not swing_open:
         return ""
     mark = int(t_start // 300 * 300)              # 이번 5분 칸의 시작 → 다음 실행은 대략 mark + 300초에 와요
     deadline = min(t_start + FAST_UNTIL, mark + 300 - 15)
     orig, memo = fetch_many, {}
 
     def cached(tickers, period, interval, prepost=False):
-        if interval == "1m":
+        if interval not in ("1d", "60m"):              # 1분 · 5분봉은 매번 새로 (손절 확인에도 씀)
             return orig(tickers, period, interval, prepost)
         k = (tuple(tickers), period, interval, prepost)
         if k not in memo:
@@ -1871,7 +1876,18 @@ def hold_fast_loop(state, card, book, t_start, force=False):
             time.sleep(FAST_SEC)
             now = datetime.now(timezone.utc)
             items, opened = [], 0
+            if swing_open:                        # 스윙 종목 손절가 확인 (닿으면 바로 매도 알림)
+                try:
+                    if swing_alert.check_stops(sys.modules[__name__], now, MY_HOLD):
+                        swing_alert.save(now)
+                    swing_open = any(p.get("status") == "open" for p in swing_alert.load()["pos"])
+                    opened += sum(1 for p in swing_alert.load()["pos"] if p.get("status") == "open" and is_open(p["mk"], now))
+                except Exception as e:
+                    fails += 1
+                    log(f"스윙 손절 확인 실패 ({type(e).__name__})")
             for market in MARKETS:
+                if not (KAKAO_HOLD_ONLY and MY_HOLD is not None):
+                    break
                 cats = fast_cats(market)
                 if not cats or not is_open(market, now):
                     continue
@@ -1901,6 +1917,8 @@ def hold_fast_loop(state, card, book, t_start, force=False):
         return ""
     save_state(state, now)
     save_book(book, now)
+    if swing_alert:
+        swing_alert.save(now)
     try:                                          # 개발자 화면용 (숫자만)
         if app_bridge.enabled():
             app_bridge.put_kv("hold_fast", {"at": now.isoformat(), "rounds": rounds, "sent": sent, "fails": fails, "sec": FAST_SEC})
@@ -2073,6 +2091,13 @@ def main():
     except Exception as e:
         log(f"매수가 도착 알림 실패 ({app_bridge.why(e)})")
         hold_note += " · 매수가 도착 알림 실패"
+    try:                                          # 스윙 타점: 장중 손절 확인 · 마감 뒤 하루 한 번 신호와 손절가 올리기
+        if swing_alert:
+            sw_note = swing_alert.run(sys.modules[__name__], now, MY_HOLD)
+            hold_note += (" · " + sw_note) if sw_note else ""
+    except Exception as e:
+        log(f"스윙 타점 실패 ({app_bridge.why(e)})")
+        hold_note += " · 스윙 타점 실패"
     try:                                          # 월가 픽: 30분마다 새 13F 공시 확인
         if wallst:
             hold_note += wallst.run(sys.modules[__name__], book, now)
