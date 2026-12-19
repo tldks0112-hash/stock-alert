@@ -2491,7 +2491,7 @@
       '<li><b>① 5분 시계 (Supabase)</b><span>최근 3시간 ' + (C.ok || 0) + '번 성공 · ' + (C.fail || 0) + '번 실패</span>' + ok(C.ok && !C.fail) + '</li>' +
       '<li><b>② 실행 요청 (GitHub)</b><span>응답 ' + esc(disp) + ' · 204면 정상 접수</span>' + ok(P['204'] && Object.keys(P).length === 1) + '</li>' +
       '<li><b>③ 엔진 실행</b><span>' + (last ? '마지막 ' + since(last.at) + ' · 평균 ' + avgSec + '초 걸림' : '아직 기록이 없어요') + '</span>' + ok(engAge != null && engAge < 20) + '</li>' +
-      '<li><b>④ 알림 보내기</b><span>최근 1시간 매수 ' + sum('b') + ' · 매도 ' + sum('s') + ' · 카톡 ' + sum('k') + ' · 푸시 ' + sum('p') + '</span>' + ok(!(last && last.e)) + '</li>' +
+      '<li><b>④ 알림 보내기</b><span>최근 1시간 매수 ' + sum('b') + ' · 매도 ' + sum('s') + ' · 내 알림 ' + sum('k') + ' · 푸시 ' + sum('p') + '</span>' + ok(!(last && last.e)) + '</li>' +
       '<li><b>⑤ 앱 데이터</b><span>선물 ' + (X.futures_at ? since(X.futures_at) : '-') + ' · 눈에 띄는 종목 ' + (X.movers_at ? since(X.movers_at) : '-') + ' · 뉴스 ' + (X.news || 0) + '종목 · 재무 ' + (X.fund || 0) + '종목 · 확률 표 ' + (X.prob_at ? since(X.prob_at) : '-') +
         (X.recap_at ? ' · 점심·마감 요약 ' + since(X.recap_at) : '') + (X.price_pending != null ? ' · 가격 알림 대기 ' + X.price_pending + ' · 7일 울림 ' + (X.price_fired7 || 0) + ' (휴대폰 ' + (X.price_devices || 0) + '대)' : '') + '</span>' + ok(!!X.futures_at) + '</li>' +
       '<li><b>⑥ 멈춤 감시 (30분마다)</b><span>' + (W ? (W.status === 'ok' ? '정상' : W.status === 'down' ? '멈춤' : '느림') + ' · ' + esc(W.why || '') + ' · 확인 ' + since(W.checked || W.updated_at) +
@@ -2523,9 +2523,9 @@
       '<h3 class="sub-h">돈 · 손절</h3>' + row('종목당 금액', won(c.budget_krw) + ' · $' + c.budget_usd) + row('한 번 손절 최대', won(c.max_loss_krw) + ' · $' + c.max_loss_usd) +
         row('최소 손익비', c.min_rr + '배') + row('손절 여유', 'ATR ' + c.stop_atr + '배') + row('나머지 매도', '고점에서 ATR ' + c.trail_atr + '배 빠지면') + row('수수료·세금', (c.fee * 100).toFixed(1) + '%') +
       '<h3 class="sub-h">신호 · 점검</h3>' + row('돌파 유지 확인', c.confirm_min + '분') + row('같은 알림 간격', c.cooldown_min + '분') + row('실적 발표 전 쉬기', c.earn_days + '일') +
-        row('앱에 올리는 최소 신호', (c.app_floor * 10) + '%') + row('카톡 최소 안정성', esc(c.min_grade)) + guards +
-      '<h3 class="sub-h">카톡 · 알림</h3>' + row('카톡 조건', esc(c.kakao_preset)) + '<p class="small" style="margin:0 0 4px">' + esc(kr) + '</p>' +
-        row('카톡 짧게', c.kakao_short ? '켜짐' : '꺼짐') + row('매도 알림', c.sell_all ? '모든 종목' : '최근 ' + c.sell_link_days + '일 매수·보유 종목만') + row('아침 브리핑', c.brief ? '켜짐' : '꺼짐') +
+        row('앱에 올리는 최소 신호', (c.app_floor * 10) + '%') + row('내 알림 최소 안정성', esc(c.min_grade)) + guards +
+      '<h3 class="sub-h">내 알림 (텔레그램)</h3>' + row('알림 조건', esc(c.kakao_preset)) + '<p class="small" style="margin:0 0 4px">' + esc(kr) + '</p>' +
+        row('알림 짧게', c.kakao_short ? '켜짐' : '꺼짐') + row('매도 알림', c.sell_all ? '모든 종목' : '최근 ' + c.sell_link_days + '일 매수·보유 종목만') + row('아침 브리핑', c.brief ? '켜짐' : '꺼짐') +
       '<h3 class="sub-h">실전 기록</h3>' + row('보유 중', (L.open || 0) + '건') + row('끝난 거래', (L.closed || 0) + '건') + row('자동 멈춤 중인 시장', (L.paused || []).map(function (m) { return MK[m] || m; }).join(', ') || '없음') +
       '<p class="small" style="margin:6px 0 0">이 값들은 GitHub 비밀값 ALERT_SETTINGS와 엔진 코드에서 읽은 거예요. 바꾸려면 Claude에게 말해 주세요.</p></section>';
   }
@@ -2533,20 +2533,41 @@
     var k = devKey(); if (!LIVE || !k) return;
     S.kown = Object.assign({}, S.kown || {}, { loading: true });
     var args = { p_key: k }; if (on !== undefined) args.p_on = on;
-    rpcAs('app_dev_kakao_owner', args).then(function (d) { S.kown = { at: Date.now(), d: d || {} }; if (on !== undefined) toast(on ? '이제 카톡은 이 계정의 보유 종목 알림만 와요' : '카톡 보유 연결을 풀었어요'); })
+    rpcAs('app_dev_kakao_owner', args).then(function (d) { S.kown = { at: Date.now(), d: d || {} }; if (on !== undefined) toast(on ? '이제 이 계정의 보유 종목 알림만 와요' : '보유 연결을 풀었어요'); })
       .catch(function () { S.kown = { at: Date.now(), err: true }; if (on !== undefined) toast('바꾸지 못했어요. 로그인했는지 확인해 주세요'); })
       .then(function () { if (/dev/.test(location.hash)) render(); });
+  }
+  function loadTg(relink) {                // 텔레그램 연결 상태 (대화방 번호는 안 받아요)
+    var k = devKey(); if (!LIVE || !k) return;
+    S.dtg = Object.assign({}, S.dtg || {}, { loading: true });
+    var args = { p_key: k }; if (relink) args.p_relink = true;
+    rpc('app_dev_tg', args).then(function (d) { S.dtg = { at: Date.now(), d: d || {} }; if (relink) toast('연결을 풀었어요. 봇에서 다시 시작을 누르면 5분 안에 연결돼요'); })
+      .catch(function () { S.dtg = { at: Date.now(), err: true }; })
+      .then(function () { if (/dev/.test(location.hash)) render(); });
+  }
+  function tgBlock() {
+    var T = S.dtg || {}, d = T.d || {}, f = d.fast;
+    if (!T.at && !T.loading) setTimeout(function () { loadTg(); }, 0);
+    var link = d.bot ? 'https://t.me/' + encodeURIComponent(d.bot) + '?start=tajeom' : '';
+    var st = T.loading && !T.at ? '확인하는 중…' : T.err ? '상태를 못 불러왔어요' :
+      d.linked ? '연결됨' + (d.at ? ' · ' + since(d.at) : '') : '연결 전 · 지금은 카톡으로 가요';
+    var how = d.linked ? '' : '<ol class="small tgsteps"><li>아래 <b>텔레그램 봇 열기</b>를 눌러요' + (d.bot ? ' (@' + esc(d.bot) + ')' : '') + '.</li><li>봇 대화방에서 <b>시작</b>을 눌러요.</li><li>5분 안에 봇이 "연결됐어요"라고 보내면 끝이에요.</li></ol>';
+    var btn = d.linked ? '<button class="btn ghost" data-act="tgrelink">다시 연결</button>' :
+      link ? '<a class="btn" href="' + esc(link) + '" target="_blank" rel="noopener">텔레그램 봇 열기</a>' :
+      '<p class="small" style="margin:0">봇 주소는 엔진이 새 파일로 한 번 돌고 나면(5분 안) 나와요.</p>';
+    var fast = f && f.at ? '<div class="line"><span>보유 빠른 확인</span><b>' + esc(since(f.at)) + ' · ' + (f.rounds || 0) + '번 확인 · 바로 보냄 ' + (f.sent || 0) + '건</b></div>' : '';
+    return '<div class="line"><span>텔레그램</span><b class="' + (d.linked ? 'tg-ok' : '') + '">' + esc(st) + '</b></div>' + fast + how + '<div style="margin-top:8px">' + btn + '</div>';
   }
   function kakaoOwnerCard() {
     var K2 = S.kown || {}, d = K2.d || {}, x = session();
     if (!K2.at && !K2.loading) setTimeout(function () { loadKakaoOwner(); }, 0);
     var state = K2.loading && !K2.at ? '확인하는 중…' : K2.err ? '상태를 못 불러왔어요' :
-      !d.set ? '아직 연결 전이라 카톡 매매 알림이 오지 않아요' : d.mine ? '이 계정과 연결됨 · 보유 ' + (d.n || 0) + '종목' : '다른 계정과 연결됨 · 보유 ' + (d.n || 0) + '종목';
+      !d.set ? '아직 연결 전이라 매매 알림이 오지 않아요' : d.mine ? '이 계정과 연결됨 · 보유 ' + (d.n || 0) + '종목' : '다른 계정과 연결됨 · 보유 ' + (d.n || 0) + '종목';
     var btn = !x ? '<a class="btn ghost" href="#/settings">설정에서 먼저 로그인</a>' :
-      d.mine ? '<button class="btn ghost" data-act="kownoff">연결 풀기</button>' : '<button class="btn" data-act="kownon">이 계정 보유로 카톡 받기</button>';
-    return '<section class="card"><h2>카톡 알림 <small class="small">시안님 카톡</small></h2>' +
-      '<p class="small" style="margin:0 0 8px;line-height:1.6">카톡에는 <b>보유 탭에 수량을 넣은 종목</b>의 매수·매도 타점과 1년 신고가·신저가만 와요. 수량 없이 넣은 관심 종목은 빠져요. 아침 브리핑·주간 보고는 앱에서만 봐요.</p>' +
-      '<div class="line"><span>' + esc(state) + '</span></div><div style="margin-top:8px">' + btn + '</div></section>';
+      d.mine ? '<button class="btn ghost" data-act="kownoff">연결 풀기</button>' : '<button class="btn" data-act="kownon">이 계정 보유로 알림 받기</button>';
+    return '<section class="card"><h2>보유 종목 알림 <small class="small">시안님 텔레그램</small></h2>' +
+      '<p class="small" style="margin:0 0 8px;line-height:1.6"><b>보유 탭에 수량을 넣은 종목</b>의 매수·매도 타점과 1년 신고가·신저가만 와요. 장이 열려 있으면 30초마다 다시 확인해서 타점이 나오면 바로 보내요. 수량 없이 넣은 관심 종목은 빠지고, 아침 브리핑·주간 보고는 앱에서만 봐요.</p>' +
+      '<div class="line"><span>보유를 읽을 계정</span><b>' + esc(state) + '</b></div><div style="margin:8px 0 12px">' + btn + '</div>' + tgBlock() + '</section>';
   }
   function loadDevAcc(force) {
     var k = devKey();
@@ -3971,6 +3992,7 @@
     hilo: function () { var p = prefs(); p.hilo = p.hilo === false; savePrefs(p); toast(p.hilo ? '1년 신고가 · 신저가를 알려 드려요' : '1년 신고가 · 신저가 알림을 껐어요'); },
     wallst: function () { var p = prefs(); p.wallst = !p.wallst; savePrefs(p); toast(p.wallst ? '월가 픽 새 공시를 알려 드려요' : '월가 픽 알림을 껐어요'); },
     kownon: function () { loadKakaoOwner(true); },
+    tgrelink: function () { loadTg(true); },
     ctf: function (t) { S.ctf = S.ctf || {}; S.ctf[t.dataset.id] = t.dataset.v; render(); },
     kownoff: function () { loadKakaoOwner(false); },
     recap: function () { var p = prefs(); p.recap = !p.recap; savePrefs(p); toast(p.recap ? '점심 · 마감 요약을 받아요' : '점심 · 마감 요약을 껐어요'); },
