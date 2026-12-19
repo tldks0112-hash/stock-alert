@@ -538,6 +538,7 @@
     return a.side !== 'buy' || GRADE_RANK[a.grade || '높음'] >= GRADE_RANK[p.minGrade || '보통'];
   }
   function ruleText(r, market) {
+    if (r && r.off) return '매수 알림 쉬는 중 · 검증된 조건 없음';
     var need = (r.need || []).filter(function (g) { return market === 'us' || g !== '실적'; });
     return (need.length ? need.join('·') : '점검 조건 없음') + (r.card ? ' · 과거 성적' : '') + ' · 신호 강도 ' + r.score * 10 + '% 이상';
   }
