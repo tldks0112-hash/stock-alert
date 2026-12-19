@@ -19,6 +19,11 @@ from zoneinfo import ZoneInfo
 import requests
 import yfinance as yf
 
+try:                                          # 텔레그램 (연결돼 있으면 카톡 대신 텔레그램으로)
+    import tg
+except Exception:
+    tg = None
+
 # ======================= 설정 =======================
 # 종목·금액·기준은 코드에 적지 않고, GitHub 비밀값 ALERT_SETTINGS(JSON)에서 읽어요.
 # 저장소를 공개해도 남들은 무엇을 보는지 알 수 없어요.
@@ -178,7 +183,24 @@ def keep_new_refresh_token(token):
     print("새 카카오 토큰을 받았어요 → 다음 단계에서 저장합니다.")
 
 
+TG_TOKEN = "telegram"                     # 텔레그램으로 보낼 때 카톡 토큰 대신 쓰는 표시
+
+
+def tg_ready():
+    try:
+        return bool(tg and tg.chat())
+    except Exception:
+        return False
+
+
 def get_access_token():
+    """알림 보낼 준비: 텔레그램이 연결돼 있으면 카톡 토큰은 안 받아요"""
+    if tg_ready():
+        return TG_TOKEN
+    return kakao_access_token()
+
+
+def kakao_access_token():
     refresh = os.environ.get("KAKAO_REFRESH_TOKEN", "").strip()
     if not refresh:
         raise RuntimeError("카카오 연결이 아직 안 됐어요. Actions에서 '카카오 연결'을 먼저 실행해 주세요.")
@@ -189,8 +211,21 @@ def get_access_token():
 
 
 def send_kakao(access_token, text, link=None, button=None):
-    """카톡 보내기. 아래 버튼(또는 글)을 누르면 link 주소가 열려요 (기본: '확인' → 토스증권)"""
+    """주인에게 알림 보내기: 텔레그램이 연결돼 있으면 텔레그램, 아니면 카톡 (나에게 보내기).
+    아래 버튼(또는 글)을 누르면 link 주소가 열려요 (기본: 토스증권)"""
     url = link or LINK_URL
+    if access_token == TG_TOKEN or tg_ready():
+        try:
+            if tg.send(text, url, button or BUTTON_TITLE):
+                return
+        except Exception as e:
+            print(f"텔레그램 실패 → 카톡으로 보내요 ({e})")
+        if access_token == TG_TOKEN:
+            access_token = kakao_access_token()
+    kakao_send(access_token, text, url, button)
+
+
+def kakao_send(access_token, text, url, button=None):
     template = {"object_type": "text", "text": text, "button_title": button or BUTTON_TITLE,
                 "link": {"web_url": url, "mobile_web_url": url}}
     r = requests.post(KAKAO_SEND_URL, timeout=10,
@@ -216,7 +251,7 @@ def connect(code_or_url):
     requests.get("https://kapi.kakao.com/v2/user/me", timeout=10,
                  headers={"Authorization": f"Bearer {j['access_token']}"})
     keep_new_refresh_token(j["refresh_token"])
-    send_kakao(j["access_token"], "✅ 매매 신호 알림이 연결됐어요!\n평일 아침 7시 반쯤 신호를 보내 드릴게요.")
+    kakao_send(j["access_token"], "✅ 매매 신호 알림이 연결됐어요!\n평일 아침 7시 반쯤 신호를 보내 드릴게요.", LINK_URL)
     print("카카오 연결 성공! 카톡을 확인해 보세요.")
 
 
