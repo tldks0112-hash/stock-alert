@@ -1,0 +1,48 @@
+name: 구독자 모으기 연결 (처음 한 번)
+
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: "무엇을 연결할까요?"
+        type: choice
+        options: ["내 텔레그램 (복사용 글 받기)", "스레드"]
+      code:
+        description: "스레드 연결일 때만: 동의 후 주소창 주소 전체"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  connect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests
+      - name: 연결하기
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          THREADS_APP_ID: ${{ secrets.THREADS_APP_ID }}
+          THREADS_APP_SECRET: ${{ secrets.THREADS_APP_SECRET }}
+          CODE: ${{ inputs.code }}
+          OUT_FILE: ${{ runner.temp }}/out
+          WHAT: ${{ inputs.what }}
+        run: |
+          if [ "$WHAT" = "스레드" ]; then python social.py threads-connect; else python social.py owner-connect; fi
+      - name: 비밀값으로 저장
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          OUT_FILE: ${{ runner.temp }}/out
+          WHAT: ${{ inputs.what }}
+        run: |
+          test -s "$OUT_FILE" || { echo "받은 값이 없어요."; exit 1; }
+          if [ "$WHAT" = "스레드" ]; then NAME=THREADS_TOKEN; else NAME=TELEGRAM_OWNER_CHAT_ID; fi
+          gh secret set "$NAME" --repo "$GITHUB_REPOSITORY" < "$OUT_FILE"
+          rm -f "$OUT_FILE"
+          echo "저장 완료: $NAME"
+
+# ---- 파일 끝 ----

@@ -1,0 +1,45 @@
+name: 구독자 모으기 (월요일 복사 글 + 스레드)
+
+on:
+  schedule:
+    - cron: "55 23 * * 0"   # 매주 월요일 한국 시간 아침 8:55
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests
+      - name: 카페·네이버 복사 글을 내 텔레그램으로
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_CHAT_ID: ${{ secrets.TELEGRAM_OWNER_CHAT_ID }}
+        run: |
+          if [ -z "$TELEGRAM_OWNER_CHAT_ID" ]; then echo "내 텔레그램이 아직 연결 전이라 건너뛰어요."; exit 0; fi
+          python social.py weekly-copy
+      - name: 스레드에 주간 일정 올리기
+        if: always()
+        env:
+          THREADS_TOKEN: ${{ secrets.THREADS_TOKEN }}
+          OUT_FILE: ${{ runner.temp }}/th
+        run: |
+          if [ -z "$THREADS_TOKEN" ]; then echo "스레드가 아직 연결 전이라 건너뛰어요."; exit 0; fi
+          python social.py threads-weekly
+      - name: 스레드 토큰 새로 저장 (60일 연장)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          OUT_FILE: ${{ runner.temp }}/th
+        run: |
+          if [ -s "$OUT_FILE" ]; then gh secret set THREADS_TOKEN --repo "$GITHUB_REPOSITORY" < "$OUT_FILE"; rm -f "$OUT_FILE"; echo "토큰 저장"; else echo "저장할 토큰 없음"; fi
+
+# ---- 파일 끝 ----
