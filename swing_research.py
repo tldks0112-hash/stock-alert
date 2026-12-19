@@ -252,6 +252,46 @@ def stats(trades, split_at, watch):
             "ex_h2": round(float(np.mean(ex2)), 3) if ex2 else None}
 
 
+MAXPOS = 10                                                  # 계좌 시뮬레이션: 한 번에 최대 10종목 · 종목당 계좌의 10%
+
+
+def portfolio(trades, begin, end):
+    """trades: [(종목, 산 날, 판 날, 수익률, ...)] → 실제 계좌처럼 굴렸을 때 (연 수익률 %, 최대 낙폭 %, 실제로 산 횟수)
+    빈자리가 있을 때만 사고(같은 날 신호는 순서대로), 판 날 계좌에 반영해요. 들고 있는 동안의 평가 손익은 빼고 봐요."""
+    if not trades:
+        return None
+    tr = sorted(trades, key=lambda x: (x[1], x[0]))
+    cash, opened, taken = 1.0, [], 0                         # opened: (판 날, 넣은 돈, 수익률)
+    curve = [(begin, 1.0)]
+
+    def close_until(day):
+        nonlocal cash
+        opened.sort(key=lambda o: o[0])
+        while opened and opened[0][0] <= day:
+            x, amt, r = opened.pop(0)
+            cash += amt * (1 + r)
+            curve.append((x, cash + sum(o[1] for o in opened)))
+
+    for t, e, x, r, *_ in tr:
+        close_until(e)
+        if len(opened) >= MAXPOS:
+            continue
+        eq = cash + sum(o[1] for o in opened)
+        amt = min(cash, eq / MAXPOS)
+        if amt <= 0:
+            continue
+        cash -= amt
+        opened.append((x, amt, r))
+        taken += 1
+    close_until(pd.Timestamp.max)
+    eqs = np.array([c for _, c in curve])
+    peak = np.maximum.accumulate(eqs)
+    mdd = float(np.max((peak - eqs) / peak)) * 100 if len(eqs) else 0.0
+    years = max((end - begin).days / 365.25, 0.5)
+    cagr = (float(eqs[-1]) ** (1 / years) - 1) * 100
+    return round(cagr, 1), round(mdd, 1), taken
+
+
 def run_market(mk, data, idx_df, watch):
     idx_d = prep(idx_df)
     prepared, sigs, filts = {}, {}, {}
@@ -264,7 +304,7 @@ def run_market(mk, data, idx_df, watch):
     begin = min(starts)
     end = max(d.index[-1] for d in prepared.values())
     split_at = begin + (end - begin) * SPLIT
-    rows = []
+    rows, keep = [], {}
     for st in STRATS:
         for fk in FILTS:
             for ex in EXITS:
@@ -275,19 +315,32 @@ def run_market(mk, data, idx_df, watch):
                     for e_, x_, r, hold, exr in backtest_ticker(d, sigs[t][st].fillna(False), filts[t][fk], ex, COST[mk], 200):
                         trades.append((t, e_, x_, r, hold, exr))
                 s = stats(trades, split_at, watch)
-                rows.append({"run": RUN, "market": mk, "strat": st, "filt": fk, "exit": ex, **s})
+                pf_ = portfolio(trades, begin, end)
+                if pf_:
+                    s.update({"cagr": pf_[0], "mdd": pf_[1], "taken": pf_[2]})
+                row = {"run": RUN, "market": mk, "strat": st, "filt": fk, "exit": ex, **s}
+                rows.append(row)
+                if robust(row):                       # 통과한 조합은 거래 하나하나도 저장 (나중에 자세히 보려고)
+                    keep[f"{st}/{fk}/{ex}"] = trades
     bh = {}
     ic = idx_d["Close"]
     try:
         seg = ic[(ic.index >= begin) & (ic.index <= end)]
         mid = seg[seg.index >= split_at]
+        pk = np.maximum.accumulate(seg.to_numpy(float))
+        yrs = max((end - begin).days / 365.25, 0.5)
         bh = {"total": round(float(seg.iloc[-1] / seg.iloc[0] - 1) * 100, 1),
+              "cagr": round(((float(seg.iloc[-1] / seg.iloc[0])) ** (1 / yrs) - 1) * 100, 1),
+              "mdd": round(float(np.max((pk - seg.to_numpy(float)) / pk)) * 100, 1),
               "h1": round(float(mid.iloc[0] / seg.iloc[0] - 1) * 100, 1),
               "h2": round(float(seg.iloc[-1] / mid.iloc[0] - 1) * 100, 1)}
     except Exception:
         pass
     span = {"from": begin.date().isoformat(), "split": pd.Timestamp(split_at).date().isoformat(), "to": end.date().isoformat()}
-    return rows, {"span": span, "bh": bh}
+    trade_rows = [{"run": RUN, "market": mk, "combo": c, "tk": t, "ta": e.date().isoformat(), "tx": x.date().isoformat(),
+                   "ret": round(float(r) * 100, 3), "hold": int(h), "ex": round(float(xr) * 100, 3)}
+                  for c, tl in keep.items() for t, e, x, r, h, xr in tl]
+    return rows, {"span": span, "bh": bh, "trades": trade_rows}
 
 
 def robust(r):
@@ -302,7 +355,7 @@ def main():
     t0 = time.time()
     watch = watch_list()
     summary = {"run": RUN, "made": datetime.now(timezone.utc).isoformat(), "cost": COST, "split": SPLIT, "markets": {}}
-    all_rows = []
+    all_rows, all_trades = [], []
     for mk, tickers in UNIVERSE.items():
         uni = sorted(set(tickers) | (watch.get(mk) or set()))
         data = download(uni + [INDEX[mk]])
@@ -311,24 +364,32 @@ def main():
             log(f"[{mk}] 지수 자료를 못 받아서 건너뜀")
             continue
         rows, info = run_market(mk, data, idx_df, watch.get(mk) or set())
+        trade_rows = (info or {}).pop("trades", []) if info else []
         good = [r for r in rows if robust(r)]
         best = sorted(good, key=lambda r: (min(r["ex_h1"], r["ex_h2"]), r["pf"]), reverse=True)[:5]
         summary["markets"][mk] = {"tickers": len(uni), "ok": len(data), **(info or {}), "robust": len(good),
-                                  "best": [{k: r[k] for k in ("strat", "filt", "exit", "n", "win", "avg", "ex", "pf", "h1", "h2", "tk_pos")} for r in best]}
+                                  "best": [{k: r.get(k) for k in ("strat", "filt", "exit", "n", "win", "avg", "ex", "pf", "h1", "h2", "tk_pos", "cagr", "mdd")} for r in best]}
         log(f"[{mk}] 종목 {len(data)}/{len(uni)}개 · 조합 {len(rows)}개 · 쓸 만한 조합 {len(good)}개")
         all_rows += rows
+        all_trades += trade_rows
     if DRY:
         log(json.dumps(summary, ensure_ascii=False, indent=1)[:4000])
         return
     if app_bridge.enabled():
         for i in range(0, len(all_rows), 50):
             app_bridge.upsert("swing_results", all_rows[i:i + 50], "run,market,strat,filt,exit")
+        for i in range(0, len(all_trades), 500):
+            try:
+                app_bridge.upsert("swing_trades", all_trades[i:i + 500], "run,market,combo,tk,ta")
+            except Exception as e:
+                log(f"거래 기록 저장 실패 ({type(e).__name__})")
+                break
         app_bridge.put_kv("swing", summary)
         try:
             app_bridge.rpc("prune_swing", {"p_keep": 3})
         except Exception as e:
             log(f"지난 기록 정리 실패 ({type(e).__name__})")
-        log(f"저장 끝: 조합 {len(all_rows)}개")
+        log(f"저장 끝: 조합 {len(all_rows)}개 · 거래 {len(all_trades)}개")
     log(f"연구 끝: {time.time() - t0:.0f}초 · 기록 {RUN}")
 
 
