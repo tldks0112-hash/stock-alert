@@ -45,6 +45,7 @@ BUDGET_PER_STOCK_USD = SETTINGS.get("종목당_달러", 100)
 RULE = dict(ma_s=20, ma_l=50, rsi_buy=70, rsi_sell=80, trend=True, sl=0.07)
 RULE.update(SETTINGS.get("아침_규칙", {}))
 ONLY_WHEN_SIGNAL = SETTINGS.get("신호_있는_날만", False)
+MORNING_LIST = bool(SETTINGS.get("아침_신호", False))   # 아침 7시 반 '매매 신호' 목록 (기본 꺼짐: 이제 타점은 실시간으로 받아요)
 BUTTON_TITLE = "확인"                  # 카톡 아래 버튼 이름 (카카오 규칙상 버튼은 꼭 하나 있어야 해서 가장 짧게)
 
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
@@ -268,6 +269,9 @@ def main():
         connect(sys.argv[2])
         return
 
+    if mode == "send" and not MORNING_LIST:
+        print("아침 매매 신호 목록은 꺼져 있어요 (타점은 실시간 알림으로 받아요)")
+        return
     if not TICKERS:
         sys.exit("❗ 비밀값 ALERT_SETTINGS에 미장 종목이 없어요.")
     lines, has_signal = build_lines()

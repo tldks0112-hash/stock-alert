@@ -123,6 +123,7 @@ KAKAO_ONLY = set()                              # 감시 목록에 없고 내 �
 CHART_SET = set()                               # 최근 3일 안에 앱 알림이 나온 종목 → 타점 상세 화면 차트(분·시·일·월)를 저장
 RECENT = []                                      # 최근 3일 앱 알림 (알림 뒤 최고·최저·지금 계산용)
 CANCELS = []                                     # 이번 실행에서 '돌파 실패 → 매수 신호 취소'된 알림
+OWNER_BUY_ALL = bool(S.get("내알림_매수_전체", True))   # True: 내 알림(텔레그램)의 매수 타점은 감시 종목 전체, 매도 타점은 보유 종목만
 FAST_SEC = int(S.get("보유_빠른확인_초", 30))     # 내 보유 종목은 5분 실행 사이에도 이 간격(초)으로 다시 확인 (0이면 끔)
 FAST_UNTIL = int(S.get("보유_빠른확인_끝_초", 230))   # 한 번 실행에서 빠른 확인을 이어 갈 시간 (다음 5분 실행 전에 끝나게)
 FAST = False                                     # 빠른 확인 중엔 차트 저장 · 돌파 취소 같은 부가 작업을 건너뛰어요
@@ -1591,8 +1592,8 @@ def check_ticker(market, t, names, category, daily, hourly, minute, now, force, 
         held = t in ((MY_HOLD or {}).get(market) or {})
         if held and side == "sell":
             flags["linked"] = True                 # 내가 보유에 넣은 종목은 매도 알림도 보냄
-        if KAKAO_HOLD_ONLY and not held:
-            log(f"{t}: {word} 타점 {score}/10 · 내 보유 종목이 아니라 카톡 안 함")
+        if KAKAO_HOLD_ONLY and not held and not (side == "buy" and OWNER_BUY_ALL):
+            log(f"{t}: {word} 타점 {score}/10 · 내 보유 종목이 아니라 내 알림 안 함")
         elif in_cooldown(state, key, now, market, once) or (side == "sell" and not sell_repeat_ok(book, key, lv["price"], now, market)):
             log(f"{t}: {word} 타점 (최근에 이미 알림)")
         elif side == "sell" and not SELL_ALL and not flags["linked"]:
@@ -1824,12 +1825,28 @@ def held_cats(market, mine):
     return cats
 
 
+def fast_cats(market):
+    """빠른 확인할 종목: 매수 전체면 감시 목록 전부 + 감시 목록에 없는 보유 종목, 아니면 보유 종목만"""
+    mine = (MY_HOLD or {}).get(market) or {}
+    if not OWNER_BUY_ALL:
+        return held_cats(market, mine) if mine else {}
+    cats = {c: dict(g) for c, g in (MARKETS.get(market) or {}).items() if g}
+    have = {t for g in cats.values() for t in g}
+    extra = {t: n for t, n in mine.items() if t not in have}
+    if extra:
+        KAKAO_ONLY.update(extra)
+        cats["내 보유"] = extra
+    return cats
+
+
 def hold_fast_loop(state, card, book, t_start, force=False):
-    """5분 실행이 끝난 뒤 다음 실행 전까지, 내 보유 종목만 FAST_SEC초마다 다시 봐요.
-    새 매수 · 매도 타점이 나오면 그 자리에서 바로 보내요 (같은 알림 간격 규칙은 그대로라 겹쳐 오지 않아요).
+    """5분 실행이 끝난 뒤 다음 실행 전까지 FAST_SEC초마다 다시 봐요: 매수는 감시 종목 전체, 매도는 보유 종목.
+    새 타점이 나오면 그 자리에서 바로 보내요 (같은 알림 간격 규칙은 그대로라 겹쳐 오지 않아요).
     일봉 · 시간봉은 처음 받은 것을 다시 쓰고 1분봉만 새로 받아요."""
     global fetch_many, FAST
-    if FAST_SEC <= 0 or force or not KAKAO_HOLD_ONLY or not MY_HOLD or not any(MY_HOLD.values()):
+    if FAST_SEC <= 0 or force or not KAKAO_HOLD_ONLY or MY_HOLD is None:
+        return ""
+    if not OWNER_BUY_ALL and not any(MY_HOLD.values()):
         return ""
     mark = int(t_start // 300 * 300)              # 이번 5분 칸의 시작 → 다음 실행은 대략 mark + 300초에 와요
     deadline = min(t_start + FAST_UNTIL, mark + 300 - 15)
@@ -1851,20 +1868,21 @@ def hold_fast_loop(state, card, book, t_start, force=False):
             time.sleep(FAST_SEC)
             now = datetime.now(timezone.utc)
             items, opened = [], 0
-            for market, mine in MY_HOLD.items():
-                if not mine or not is_open(market, now):
+            for market in MARKETS:
+                cats = fast_cats(market)
+                if not cats or not is_open(market, now):
                     continue
                 opened += 1
                 alerts = []
                 try:
-                    scan_market(market, held_cats(market, mine), now, False, state, alerts,
+                    scan_market(market, cats, now, False, state, alerts,
                                 {"markets": 0, "checked": 0, "failed": 0}, card, book, None)
                 except Exception as e:
                     fails += 1
                     log(f"[{market}] 보유 빠른 확인 실패 ({type(e).__name__})")
                 items += [a for a in alerts if a.get("kakao")]
             if not opened:
-                break                             # 보유 종목 시장이 모두 닫힘
+                break                             # 볼 시장이 모두 닫힘
             rounds += 1
             if items:
                 try:
@@ -1885,7 +1903,7 @@ def hold_fast_loop(state, card, book, t_start, force=False):
             app_bridge.put_kv("hold_fast", {"at": now.isoformat(), "rounds": rounds, "sent": sent, "fails": fails, "sec": FAST_SEC})
     except Exception:
         pass
-    return f"보유 빠른 확인 {rounds}번 · 바로 보낸 알림 {sent}건" + (f" · 실패 {fails}" if fails else "")
+    return f"빠른 확인 {rounds}번 · 바로 보낸 알림 {sent}건" + (f" · 실패 {fails}" if fails else "")
 
 
 def kakao_rules():
@@ -2089,7 +2107,8 @@ def main():
             tail = f" · 앱 {app['saved']}개 · 푸시 {app['pushed']}건" + (f" · 앱 제외 {app['bad']}개" if app.get("bad") else "")
     mode = f" · 카톡 {KAKAO_PRESET}" if KAKAO_RULES else " · 카톡 기존 방식"
     if KAKAO_HOLD_ONLY:
-        mode += f" · 보유만 {sum(len(v) for v in MY_HOLD.values())}종목" if MY_HOLD is not None else " · 보유만 (계정 연결 전)"
+        who = "매수 전체 · 매도 보유" if OWNER_BUY_ALL else "보유만"
+        mode += f" · {who} {sum(len(v) for v in MY_HOLD.values())}종목" if MY_HOLD is not None else f" · {who} (계정 연결 전)"
     mode += f" · 아침 브리핑 (푸시 {brief_pushed}건)" if brief else ""
     mode += hold_note
     print(f"확인 끝: 시장 {stats['markets']}곳 · 종목 {stats['checked']}개 · 실패 {stats['failed']}개{tail}{mode}")
@@ -2097,7 +2116,7 @@ def main():
         engine_status(now, t_start, scanned, stats, alerts, app, mode, book, force)
     except Exception as e:
         log(f"엔진 상태 저장 실패 ({app_bridge.why(e)})")
-    try:                                          # 다음 실행 전까지 내 보유 종목만 30초마다 다시 보고, 타점이 나오면 바로 보내요
+    try:                                          # 다음 실행 전까지 30초마다 다시 보고(매수 전체 · 매도 보유), 타점이 나오면 바로 보내요
         fast = hold_fast_loop(state, card, book, t_start, force)
         if fast:
             print(fast)
