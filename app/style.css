@@ -1285,3 +1285,10 @@ html[data-theme="dark"] .aiintro .aiic { background: #24233F; color: #A5A4FF; }
 .ivst > .nm small { color: var(--mut); font-size: 11.5px; }
 .ivst > .fh.l { text-align: left; }
 .inv .ivs .more { align-self: flex-start; border: 0; background: none; color: var(--sub); font-size: 13.5px; padding: 2px 0; cursor: pointer; text-decoration: underline; }
+/* 종목 분석 '투자자별 매매' */
+.hinv .ivmore { margin-top: 4px; }
+.hinv .ivmore summary { font-size: 13.5px; color: var(--sub); cursor: pointer; padding: 6px 0 2px; }
+.hinv .ivmore .ivt { margin-top: 6px; }
+.hinv .ivnote { margin: 8px 0 0; color: var(--mut); font-size: 12.5px; line-height: 1.5; }
+.hinv-none { margin: 0 2px 6px; color: var(--sub); line-height: 1.55; }
+.hinv .ivnote .red { color: var(--red-ink); } .hinv .ivnote .blue { color: var(--blue-ink); }
