@@ -1,0 +1,36 @@
+name: 스윙 타점 연구
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 1 * * 0"   # 한국 시간 일요일 오전 10:37 — 주 1회 10년치 일봉으로 다시 계산해요
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swing-research
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 준비
+        run: pip install -q yfinance pandas numpy requests
+
+      - name: 실행
+        env:
+          ALERT_SETTINGS: ${{ secrets.ALERT_SETTINGS }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python swing_research.py
+
+# ---- 파일 끝 ----
