@@ -238,6 +238,7 @@ def build_posts(items, state, now):
                 groups.append(f"<b>[{label}]</b>\n" + "\n\n".join(block(it) for it in sel))
         if groups:
             text = f"📅 <b>{md(mon)} 주 공모주 청약 일정</b>\n\n" + "\n\n".join(groups)
+            text += "\n\n📝 종목별 자세한 정리: https://blog.naver.com/tajeomnote"
             if PROMO:
                 text += f"\n\n{PROMO}"
             add(f"weekly:{mon}", text + FOOT)

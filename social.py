@@ -89,7 +89,7 @@ def naver_text(mon, sel, last):
 
 def threads_text(mon, sel, last):
     head = f"📅 {mon.month}/{mon.day} 주 공모주 청약 일정\n\n"
-    tail = f"\n\n매일 자동 알림(무료): {CHANNEL}\n#공모주 #청약일정"
+    tail = f"\n\n매일 자동 알림(무료): {CHANNEL}\n자세한 정리: blog.naver.com/tajeomnote\n#공모주 #청약일정"
     body = []
     for it in sel:
         s = f"▪ {it['name']} {ipo.md(it['start'])}~ {it['fixed'] + '원' if it['fixed'] else (it['band'] + '원' if it['band'] else '')}".rstrip()
@@ -247,12 +247,34 @@ def threads_weekly():
         print("토큰 새로 고침 실패:", r.status_code, r.text[:200])
 
 
+NAVER = "blog.naver.com/tajeomnote"
+
+
+def channel_info():
+    ch = os.environ.get("TELEGRAM_CHANNEL", "").strip()
+    desc = ("공모주 청약 시작·마감, 공모가 확정, 경쟁률, 상장 첫날 결과를 매일 자동으로 알려드려요. 광고 없음.\n"
+            f"📝 종목별 자세한 정리: {NAVER}")
+    r = requests.post(f"{TG}/setChatDescription", timeout=20, data={"chat_id": ch, "description": desc})
+    print("채널 소개:", "바꿈" if r.ok else f"실패 {r.status_code} {r.text[:200]}")
+    text = ("📝 <b>네이버 블로그를 열었어요</b>\n\n"
+            "종목별 청약 정리, 주간 일정 표, 상장 첫날 수익률을 블로그에서 더 자세히 볼 수 있어요.\n\n"
+            f"👉 https://{NAVER}\n\n"
+            "청약 알림은 지금처럼 이 채널에서 매일 자동으로 받으시면 돼요.")
+    r = requests.post(f"{TG}/sendMessage", timeout=20, data={"chat_id": ch, "text": text, "parse_mode": "HTML", "disable_web_page_preview": "false"})
+    if not r.ok:
+        sys.exit(f"안내 글 실패 {r.status_code} {r.text[:200]}")
+    mid = r.json()["result"]["message_id"]
+    r = requests.post(f"{TG}/pinChatMessage", timeout=20, data={"chat_id": ch, "message_id": mid, "disable_notification": "true"})
+    print("안내 글 올림, 고정:", "됨" if r.ok else f"실패 {r.status_code} {r.text[:200]}")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "owner-connect": owner_connect()
     elif cmd == "weekly-copy": weekly_copy()
     elif cmd == "threads-connect": threads_connect(os.environ.get("CODE", ""))
     elif cmd == "threads-weekly": threads_weekly()
+    elif cmd == "channel-info": channel_info()
     else: sys.exit("사용법: python social.py [owner-connect|weekly-copy|threads-connect|threads-weekly]")
 
 # ---- 파일 끝 ----

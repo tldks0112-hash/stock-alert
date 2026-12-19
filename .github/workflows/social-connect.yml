@@ -6,7 +6,7 @@ on:
       what:
         description: "무엇을 연결할까요?"
         type: choice
-        options: ["내 텔레그램 (복사용 글 받기)", "스레드"]
+        options: ["내 텔레그램 (복사용 글 받기)", "스레드", "채널 소개 업데이트"]
       code:
         description: "스레드 연결일 때만: 동의 후 주소창 주소 전체"
         required: false
@@ -26,14 +26,17 @@ jobs:
       - name: 연결하기
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL }}
           THREADS_APP_ID: ${{ secrets.THREADS_APP_ID }}
           THREADS_APP_SECRET: ${{ secrets.THREADS_APP_SECRET }}
           CODE: ${{ inputs.code }}
           OUT_FILE: ${{ runner.temp }}/out
           WHAT: ${{ inputs.what }}
         run: |
+          if [ "$WHAT" = "채널 소개 업데이트" ]; then python social.py channel-info; exit 0; fi
           if [ "$WHAT" = "스레드" ]; then python social.py threads-connect; else python social.py owner-connect; fi
       - name: 비밀값으로 저장
+        if: inputs.what != '채널 소개 업데이트'
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
           OUT_FILE: ${{ runner.temp }}/out
