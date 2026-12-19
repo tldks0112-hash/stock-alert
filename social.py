@@ -124,13 +124,80 @@ def dm(text):
         sys.exit(f"텔레그램 오류 {r.status_code}: {r.text[:200]}")
 
 
+def week_image(mon, sel, last, path="week.png"):
+    """네이버 블로그에 넣을 주간 일정 표 이미지 (가로 1080)"""
+    from PIL import Image, ImageDraw, ImageFont
+    fp = next((f for f in ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc") if os.path.exists(f)), None)
+    def F(sz):
+        if not fp: return ImageFont.load_default()
+        for i in range(10):
+            f = ImageFont.truetype(fp, sz, index=i)
+            if "KR" in f.getname()[0]: return f
+        return ImageFont.truetype(fp, sz)
+    rows = [(it["name"], f"{ipo.md(it['start'])}~{ipo.md(it['end'])}", price(it).replace("희망 ", ""), (it["brokers"] or "미정").split(",")[0]) for it in sel]
+    res = [(r["name"], lr.won(r["offer"]), lr.won(r["close1"]), lr.fp(lr.pct(r["close1"], r["offer"]))) for r in last]
+    W, rh = 1080, 74
+    H = 230 + max(1, len(rows)) * rh + (130 + len(res) * rh if res else 0) + 120
+    im = Image.new("RGB", (W, H), (246, 248, 251)); d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, W, 150], fill=(24, 46, 79))
+    d.text((50, 38), f"{mon.month}/{mon.day} 주 공모주 청약 일정", font=F(50), fill="white")
+    y = 180
+    def table(head, data, widths, y, colors=None):
+        x = 40
+        for h, w in zip(head, widths):
+            d.text((x + 10, y), h, font=F(26), fill=(105, 115, 130)); x += w
+        y += 46
+        for k, row in enumerate(data):
+            d.rounded_rectangle([40, y, W - 40, y + rh - 10], 12, fill="white")
+            x = 40
+            for j, (c, w) in enumerate(zip(row, widths)):
+                col = (30, 40, 55)
+                if colors and j == len(row) - 1: col = (192, 0, 0) if c.startswith("-") else (0, 132, 61)
+                d.text((x + 16, y + 14), c, font=F(30 if j == 0 else 27), fill=col); x += w
+            y += rh
+        return y
+    if rows:
+        y = table(["종목", "청약일", "공모가", "주간사"], rows, [320, 265, 240, 175], y)
+    else:
+        d.text((60, y + 20), "이번 주는 청약 일정이 없어요.", font=F(32), fill=(105, 115, 130)); y += rh + 40
+    if res:
+        y += 30; d.text((50, y), "지난주 상장 첫날 결과", font=F(36), fill=(24, 46, 79)); y += 64
+        y = table(["종목", "공모가", "첫날 종가", "수익률"], res, [330, 250, 250, 170], y, colors=True)
+    d.text((50, H - 80), f"매일 자동 알림: {CHANNEL}   ※ 투자 권유 아님", font=F(26), fill=(105, 115, 130))
+    im.save(path); return path
+
+
+def photo(path, caption=""):
+    if DRY or not OWNER:
+        print("(사진 안 보냄)", path); return
+    with open(path, "rb") as f:
+        r = requests.post(f"{TG}/sendPhoto", timeout=30, data={"chat_id": OWNER, "caption": caption[:1000]}, files={"photo": f})
+    if not r.ok:
+        print("사진 보내기 실패:", r.status_code, r.text[:200])
+
+
 def weekly_copy():
     mon, sel, last = week_data(datetime.now(ipo.KST).date())
-    ct, cb = cafe_text(mon, sel, last); nt, nb = naver_text(mon, sel, last)
-    dm("📋 이번 주 복사용 글이 왔어요. 아래 두 메시지를 길게 눌러 복사해서 쓰세요.\n① 공모주 카페용  ② 네이버 블로그용")
-    dm(f"① 카페용\n\n제목: {ct}\n\n{cb}")
-    dm(f"② 네이버 블로그용\n\n제목: {nt}\n\n{nb}")
+    nt, nb = naver_text(mon, sel, last)
+    dm("📋 이번 주 네이버 블로그용 글이 왔어요. 사진은 저장해서 글 맨 위에 넣고, 아래 글은 길게 눌러 복사해서 쓰세요.")
+    try:
+        photo(week_image(mon, sel, last), "글 맨 위에 넣을 일정 표 이미지")
+    except Exception as ex:  # noqa: BLE001
+        print("이미지 만들기 실패:", ex)
+    dm(f"제목: {nt}\n\n{nb}")
     print("복사용 글 보냄")
+
+
+def naver_post_text(title, html_body):
+    """Blogger 글(HTML)을 네이버에 붙여 넣기 좋은 글로 바꿔요"""
+    import re, html as h
+    t = re.sub(r"</(p|h3|li|tr)>", "\n", html_body)
+    t = re.sub(r"<h3>", "\n■ ", t); t = re.sub(r"<li>", "▪ ", t)
+    t = re.sub(r"</t[hd]>", " | ", t); t = re.sub(r"<[^>]+>", "", t)
+    t = h.unescape(t)
+    t = "\n".join(x.strip().rstrip("|").strip() for x in t.splitlines())
+    t = re.sub(r"\n{3,}", "\n\n", t).strip()
+    return f"제목: {title}\n\n{t}\n\n#공모주 #공모주청약 #청약일정 #신규상장"
 
 
 # ---------------- 스레드 ----------------

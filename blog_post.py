@@ -177,6 +177,21 @@ def connect(url_or_code):
         f.write(rt)
 
 
+def send_naver_copy(title, body):
+    """네이버 블로그에도 올릴 수 있게 같은 글을 시안님 텔레그램으로 보내요 (연결돼 있을 때만)"""
+    owner = os.environ.get("TELEGRAM_OWNER_CHAT_ID", "").strip()
+    if not (owner and ipo.BOT):
+        return
+    try:
+        import social
+        text = social.naver_post_text(title, body)
+        requests.post(f"https://api.telegram.org/bot{ipo.BOT}/sendMessage", timeout=20,
+                      data={"chat_id": owner, "text": "📝 새 종목 정리 글이에요. 네이버 블로그에 붙여 넣으세요.\n\n" + text[:3800],
+                            "disable_web_page_preview": "true"})
+    except Exception as ex:  # noqa: BLE001
+        print("네이버용 글 보내기 실패:", ex)
+
+
 def load_state():
     try:
         with open(STATE_FILE, encoding="utf-8") as f:
@@ -228,6 +243,7 @@ def main():
         posts[it["name"]] = {"id": p["id"], "url": p.get("url"), "end": it["end"],
                              "sig": [it["fixed"], it["ratio"], it["start"], it["end"], it["band"]]}
         print("새 글:", it["name"], p.get("url"))
+        send_naver_copy(title_of(it), body)
         time.sleep(5)
 
     print(f"[{today}] 일정 {len(items)}개, 올린 글 누적 {len(posts)}개, 남은 새 글 후보 "

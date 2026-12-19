@@ -17,8 +17,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q requests
-      - name: 카페·네이버 복사 글을 내 텔레그램으로
+      - name: 준비 (한글 글꼴 포함)
+        run: |
+          sudo apt-get install -y -qq fonts-noto-cjk >/dev/null
+          pip install -q requests pillow
+      - name: 네이버 블로그용 글과 일정 이미지를 내 텔레그램으로
         if: always()
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
