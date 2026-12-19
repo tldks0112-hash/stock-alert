@@ -2555,7 +2555,7 @@
     var btn = d.linked ? '<button class="btn ghost" data-act="tgrelink">다시 연결</button>' :
       link ? '<a class="btn" href="' + esc(link) + '" target="_blank" rel="noopener">텔레그램 봇 열기</a>' :
       '<p class="small" style="margin:0">봇 주소는 엔진이 새 파일로 한 번 돌고 나면(5분 안) 나와요.</p>';
-    var fast = f && f.at ? '<div class="line"><span>보유 빠른 확인</span><b>' + esc(since(f.at)) + ' · ' + (f.rounds || 0) + '번 확인 · 바로 보냄 ' + (f.sent || 0) + '건</b></div>' : '';
+    var fast = f && f.at ? '<div class="line"><span>빠른 확인</span><b>' + esc(since(f.at)) + ' · ' + (f.rounds || 0) + '번 확인 · 바로 보냄 ' + (f.sent || 0) + '건</b></div>' : '';
     return '<div class="line"><span>텔레그램</span><b class="' + (d.linked ? 'tg-ok' : '') + '">' + esc(st) + '</b></div>' + fast + how + '<div style="margin-top:8px">' + btn + '</div>';
   }
   function kakaoOwnerCard() {
@@ -2566,7 +2566,7 @@
     var btn = !x ? '<a class="btn ghost" href="#/settings">설정에서 먼저 로그인</a>' :
       d.mine ? '<button class="btn ghost" data-act="kownoff">연결 풀기</button>' : '<button class="btn" data-act="kownon">이 계정 보유로 알림 받기</button>';
     return '<section class="card"><h2>보유 종목 알림 <small class="small">시안님 텔레그램</small></h2>' +
-      '<p class="small" style="margin:0 0 8px;line-height:1.6"><b>보유 탭에 수량을 넣은 종목</b>의 매수·매도 타점과 1년 신고가·신저가만 와요. 장이 열려 있으면 30초마다 다시 확인해서 타점이 나오면 바로 보내요. 수량 없이 넣은 관심 종목은 빠지고, 아침 브리핑·주간 보고는 앱에서만 봐요.</p>' +
+      '<p class="small" style="margin:0 0 8px;line-height:1.6"><b>매수 타점</b>은 감시 종목 전체(추천 조건), <b>매도 타점</b>은 보유 탭에 수량을 넣은 종목만 와요. 장이 열려 있으면 30초마다 다시 확인해서 타점이 나오면 바로 보내요. 보유 종목 뉴스 · 1년 신고가·신저가도 여기로 오고, 아침 브리핑·주간 보고는 앱에서 봐요.</p>' +
       '<div class="line"><span>보유를 읽을 계정</span><b>' + esc(state) + '</b></div><div style="margin:8px 0 12px">' + btn + '</div>' + tgBlock() + '</section>';
   }
   function loadDevAcc(force) {
