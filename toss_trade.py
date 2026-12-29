@@ -7,6 +7,7 @@
 #      5분 타점은 알림의 매수 기준가로 지정가(당일 유효), 스윙은 장 시작 3분 뒤 시장가.
 #   3) 체결되면 바로 토스증권에 조건주문을 걸어요: 5분 타점은 손절·목표 OCO, 스윙은 손절 하나(손절가가 3% 넘게
 #      오르면 새로 걸어요). 서버가 멈춰도 증권사가 지켜요.
+#      이미 직접 갖고 있는 종목은 자동으로 사지 않고, 팔 때도 이 도구로 산 수량까지만 팔아요.
 #   4) 손절가를 지났는데 아직 들고 있거나, 스윙 40거래일이 지나거나, 조건주문이 끝나면 [팔기] 단추를 보내요.
 #
 # 안전장치
@@ -18,7 +19,6 @@
 
 import math
 import re
-import time
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -39,16 +39,21 @@ STOP_SLIP = 0.015                                # 손절 조건주문: 감시�
 TRAIL_STEP = 0.03                                # 스윙 손절가가 걸어 둔 것보다 3% 넘게 오르면 새로 걸기
 OCO_DAYS, STOP_DAYS = 30, 90                     # 조건주문 유효 기간
 TRADE_CAP = 490                                  # 중계 호출 한 달 한도 (보유 자동 반영 450번 + 주문 몫)
-LIMIT_CHECK = timedelta(minutes=30)              # 지정가가 아직 안 닿았으면 30분마다만 확인 (중계 호출 아끼기)
+FILL_CHECK = timedelta(minutes=20)               # 지정가가 아직 안 닿았으면 20분마다만 확인 (닿으면 2분마다)
+RESEND = timedelta(minutes=8)                    # 결과를 모르는 주문을 같은 번호로 다시 물어볼 수 있는 시간 (토스 기준 10분)
+SWING_LATE = timedelta(minutes=30)               # 스윙은 장 시작 뒤 이 시간 안에만 사요
+LOSS_N, LOSS_PCT = 2, 0.10                       # 하루 손실 한도: 손실 2번 또는 1회 금액의 10% → 그날은 새로 안 사요
+CALL_RESERVE = 60                                # 이번 달 남은 중계 호출이 이보다 적으면 새로 안 사요 (손절 · 매도용으로 남김)
+FX = 1400.0                                      # 손실 한도 계산용 원/달러 (대략)
 MK_KO = {"kr": "국장", "us": "미장"}
 STRAT_KO = {"pull": "상승 추세 속 눌림", "brk": "20일 고점 돌파", "weak": "급락 눌림"}
 RUN_NOTE = []                                    # 이번 실행 공개 기록용 (개수만)
 
 
 class TossError(Exception):
-    def __init__(self, code, msg=""):
+    def __init__(self, code, msg="", status=None):
         super().__init__(f"{code} {msg}".strip())
-        self.code, self.msg = code, msg
+        self.code, self.msg, self.status = code, msg, status
 
 
 # ---------- 설정 · 상태 ----------
@@ -78,7 +83,7 @@ def load():
     if STATE is None:
         s = ab.get_kv(KEY_ST) or {}
         STATE = {"props": s.get("props") or [], "pos": s.get("pos") or [], "log": s.get("log") or [],
-                 "day": s.get("day") or {}, "seen": s.get("seen") or [], "acct": s.get("acct"), "dirty": False}
+                 "day": s.get("day") or {}, "loss": s.get("loss") or {}, "seen": s.get("seen") or [], "acct": s.get("acct"), "dirty": False}
     return STATE
 
 
@@ -88,16 +93,17 @@ def touch():
 
 def save(now):
     st = load()
-    if not st.pop("dirty", False):
+    if not st.get("dirty"):
         return
     cut = (now - timedelta(days=14)).isoformat()
-    st["props"] = [p for p in st["props"] if p.get("status") in ("wait", "ok") or p.get("at", "") >= cut][-80:]
+    st["props"] = [p for p in st["props"] if p.get("status") in ("wait", "ok", "sending") or p.get("at", "") >= cut][-80:]
     st["pos"] = [p for p in st["pos"] if p.get("status") in ("ordered", "open", "selling") or p.get("closed", "") >= cut][-60:]
     st["log"] = st["log"][-40:]
     st["seen"] = st["seen"][-300:]
     keep = sorted(st["day"])[-10:]
     st["day"] = {d: st["day"][d] for d in keep}
-    ab.put_kv(KEY_ST, {**st, "at": now.isoformat()})
+    st["loss"] = {d: v for d, v in sorted((st.get("loss") or {}).items())[-10:]}
+    ab.put_kv(KEY_ST, {**{k: v for k, v in st.items() if k != "dirty"}, "at": now.isoformat()})   # 실패하면 dirty가 남아 다시 저장
     st["dirty"] = False
 
 
@@ -110,10 +116,11 @@ def note(st, now, kind, mk, name, act, ok=True, qty=None, px=None, why=None):
 # ---------- 시장 시간 ----------
 
 def session_open(mk, now):
-    """정규장 중인지 (주말 · 공휴일은 엔진의 장 시간 판단을 따름)"""
+    """정규장 중인지 (주말 · 공휴일 · 조기 마감은 엔진 달력을 따름 · 미장 프리/애프터마켓은 아님)"""
     try:
         import realtime_alert as rt
-        return bool(rt.is_open(mk, now))
+        s = rt.session(mk, now)
+        return bool(s) and s[0] <= rt._hm(now, mk)[1] < s[1]
     except Exception:
         k = now.astimezone(KST if mk == "kr" else NY)
         if k.weekday() >= 5:
@@ -155,16 +162,16 @@ class Api:
     def left(self):
         return TRADE_CAP - int(self.flags.get("bsync_n", 0) or 0)
 
-    def token(self):
-        if not self.tok:
+    def token(self, force=False):
+        if force or not self.tok:
             try:
-                self.tok = bs.toss_token(self.now, self.count)
+                self.tok = bs.toss_token(self.now, self.count, force=force)
             except bs.SyncError as e:
                 raise TossError("token", str(e)) from None
         return self.tok
 
-    def call(self, method, path, acct=None, body=None, params=None):
-        tok = self.token()
+    def call(self, method, path, acct=None, body=None, params=None, again=True):
+        tok = self.token(force=not again)
         self.count()
         h = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
         if acct is not None:
@@ -178,9 +185,11 @@ class Api:
             j = r.json() if r.content else {}
         except ValueError:
             j = {}
+        if r.status_code == 401 and again:               # 토큰이 바뀌었으면 새로 받아 한 번만 다시 (401은 주문이 안 들어간 것)
+            return self.call(method, path, acct, body, params, again=False)
         if r.status_code >= 400:
             code, msg = err_of(j, r.status_code)
-            raise TossError(code, msg)
+            raise TossError(code, msg, r.status_code)
         return j.get("result", j) if isinstance(j, dict) else j
 
     def acct(self, st):
@@ -218,6 +227,8 @@ def why_ko(e):
                 return v
         if "insufficient" in e.code or "buying-power" in e.code:
             return "주문 가능 금액(예수금)이 모자라요"
+        if e.code in ("daily-loss", "below-stop", "gap-up", "already-held", "holdings", "no-position"):
+            return e.msg
         return f"토스증권 응답 {e.code}" + (f" · {e.msg}" if e.msg else "")
     return f"처리 중 오류 ({type(e).__name__})"
 
@@ -304,6 +315,11 @@ def poll_telegram(rt, book, now):
                 c = set_on(True, now)
                 tg_text(f"▶️ 자동 매매를 켰어요. 1회 {c['amt'] // 10000}만원 · 하루 최대 {c['max_day']}번 · '사기'를 눌러야만 주문해요.")
                 note(st, now, "cfg", "", "", "on")
+    if len(ups) >= 80 and all(u.get("update_id") for u in ups):   # 한 번에 100개까지만 와서, 쌓이면 처리한 것까지 비워요 (단추가 밀리지 않게)
+        try:
+            tg._req("getUpdates", "get", params={"offset": max(u["update_id"] for u in ups) + 1, "limit": 1, "timeout": 0})
+        except Exception:
+            pass
 
 
 def on_button(rt, book, now, cq):
@@ -316,7 +332,7 @@ def on_button(rt, book, now, cq):
     if not p:
         return tg_answer(cq.get("id"), "지난 제안이에요")
     if p["status"] != "wait":
-        return tg_answer(cq.get("id"), {"ok": "이미 '사기'로 했어요", "skip": "이미 건너뛰었어요"}.get(p["status"], "이미 끝난 제안이에요"))
+        return tg_answer(cq.get("id"), {"ok": "이미 눌렀어요", "sending": "주문을 확인하는 중이에요", "skip": "이미 건너뛰었어요"}.get(p["status"], "이미 끝난 제안이에요"))
     if datetime.fromisoformat(p["exp"]) < now:
         p["status"] = "expired"
         touch()
@@ -333,6 +349,9 @@ def on_button(rt, book, now, cq):
         used = st["day"].get(kday(now), 0)
         if used >= c["max_day"]:
             return tg_answer(cq.get("id"), f"오늘은 이미 {c['max_day']}번 샀어요 (하루 한도)")
+        lost = loss_stop(st, c, now)
+        if lost:
+            return tg_answer(cq.get("id"), lost)
         held = sum(1 for x in st["pos"] if x["status"] in ("ordered", "open", "selling"))
         if held >= c["max_open"]:
             return tg_answer(cq.get("id"), f"자동으로 산 종목이 이미 {c['max_open']}개예요 (한도)")
@@ -379,7 +398,7 @@ def propose_kr5(rt, a, now):
         if not re.fullmatch(r"[0-9A-Z]{6}", sym):
             return
         st = load()
-        if any(p["sym"] == sym and p["status"] in ("wait", "ok") for p in st["props"]) or \
+        if any(p["sym"] == sym and p["status"] in ("wait", "ok", "sending") for p in st["props"]) or \
                 any(x["sym"] == sym and x["status"] in ("ordered", "open", "selling") for x in st["pos"]):
             return
         buy = rt.tick_round("kr", float(lv["buy"]), down=True)
@@ -417,7 +436,7 @@ def propose_swing(rt, mk, items, entry_day, now, fx=None):
         when_ko = (f"{d.month}/{d.day} 아침 9:03" if mk == "kr" else f"{d.month}/{d.day} 밤 장 시작 3분 뒤")
         for x in items[:c["max_day"]]:
             sym = x["yt"].split(".")[0] if mk == "kr" else x["yt"]
-            if any(p["sym"] == sym and p["status"] in ("wait", "ok") for p in st["props"]) or \
+            if any(p["sym"] == sym and p["status"] in ("wait", "ok", "sending") for p in st["props"]) or \
                     any(y["sym"] == sym and y["status"] in ("ordered", "open", "selling") for y in st["pos"]):
                 continue
             ref = float(x["sig_close"])
@@ -445,12 +464,13 @@ def propose_swing(rt, mk, items, entry_day, now, fx=None):
 def propose_sell(pos, now, why_text, urgent=False):
     """들고 있는 자동 매수 종목 팔기 제안 (단추) — 같은 종목 제안이 이미 있으면 안 보냄"""
     st = load()
-    if any(p.get("pos") == pos["id"] and p["side"] == "SELL" and p["status"] in ("wait", "ok") for p in st["props"]):
-        return
+    if any(p.get("pos") == pos["id"] and p["side"] == "SELL" and
+           (p["status"] in ("wait", "ok", "sending") or p["at"] >= (now - timedelta(hours=1)).isoformat()) for p in st["props"]):
+        return                                             # 진행 중이거나 1시간 안에 이미 물어봤으면 또 안 보내요
     p = {"id": _pid("x"), "kind": "sell", "side": "SELL", "mk": pos["mk"], "yt": pos["yt"], "sym": pos["sym"],
-         "name": pos["name"], "qty": pos["filled"], "pos": pos["id"], "at": now.isoformat(),
+         "name": pos["name"], "qty": ours(pos), "pos": pos["id"], "at": now.isoformat(),
          "exp": (now + timedelta(hours=6)).isoformat(), "status": "wait", "when_ko": "곧"}
-    p["text"] = (f"{'🚨' if urgent else '🤖'} 자동 매도 확인 · {MK_KO[pos['mk']]}\n{pos['name']} {pos['filled']}주 · {why_text}\n"
+    p["text"] = (f"{'🚨' if urgent else '🤖'} 자동 매도 확인 · {MK_KO[pos['mk']]}\n{pos['name']} {ours(pos)}주 · {why_text}\n"
                  f"'팔기'를 누르면 걸어 둔 조건주문을 취소하고 시장가로 팔아요. (6시간 안)")
     p["mid"] = tg_buttons(p["text"], [[("🔵 팔기", f"at:{p['id']}:y"), ("그대로 두기", f"at:{p['id']}:n")]])
     st["props"].append(p)
@@ -458,44 +478,77 @@ def propose_sell(pos, now, why_text, urgent=False):
 
 
 # ---------- 주문 실행 ----------
+#
+# 돈이 나가는 요청은 이 순서로만 보내요: ① 보낼 내용을 서버에 먼저 저장(status 'sending') → ② 토스증권에 전송 → ③ 결과 저장.
+# 응답을 못 받으면 '실패'로 치지 않아요. 토스증권은 같은 clientOrderId를 10분 안에 다시 보내면 새 주문 대신 처음 결과를
+# 돌려주므로 RESEND 안에는 똑같이 다시 묻고, 그 뒤에는 주문 목록에서 찾아요.
+
+class Retry(Exception):
+    """아직 끝나지 않음 · 다음 실행에 다시 (실패로 치지 않음)"""
+
+
+def unsure(e):
+    """주문이 들어갔는지 알 수 없는 오류인가 (응답 없음 · 서버 오류 · 처리 중)"""
+    return isinstance(e, TossError) and (e.code == "network" or "request-in-progress" in e.code or
+                                         e.status is None and e.code not in ("token", "proxy-cap") or (e.status or 0) >= 500)
+
+
+def ours(pos):
+    """이 도구로 산 것 중 아직 안 판 주식 수 — 직접 산 주식은 절대 세지 않아요"""
+    return max(0, int(pos.get("filled") or 0) - int(pos.get("sold") or 0))
+
 
 def execute_due(rt, book, now):
     st = load()
     on = cfg()["on"]
-    for p in [x for x in st["props"] if x["status"] == "ok"]:
-        if p["side"] == "BUY" and not on:                # 그사이 자동 매매를 껐으면 사지 않아요 (팔기는 그대로)
-            p["status"] = "expired"
-            refund(st, p)
-            touch()
-            tg_text(f"⏸ {p['name']}: 자동 매매가 꺼져 있어서 주문하지 않았어요.")
-            continue
-        if p["side"] == "BUY" and p["kind"] == "swing" and now < datetime.fromisoformat(p["go"]):
-            continue
-        late = (p["kind"] == "kr5" and not session_open("kr", now)) or \
-               (p["kind"] == "swing" and now > datetime.fromisoformat(p["go"]) + timedelta(days=1, hours=8)) or \
-               (p["side"] == "SELL" and now > datetime.fromisoformat(p["exp"]) + timedelta(days=1))
-        if late:
-            p["status"] = "expired"
-            refund(st, p)
-            touch()
-            tg_text(f"⌛ {p['name']}: 장이 열려 있지 않아 주문하지 않았어요.")
-            continue
-        if not session_open(p["mk"], now):
-            continue
+    for p in [x for x in st["props"] if x["status"] in ("ok", "sending")]:
+        buy = p["side"] == "BUY"
         api = Api(book, now)
-        p["status"] = "doing"
-        touch()
         try:
-            if p["side"] == "BUY":
-                buy_now(api, st, p, now)
-            else:
-                sell_now(api, st, p, now)
+            if p["status"] == "sending":                 # 지난번에 보냈는데 결과를 모르는 것부터 확인
+                settle(api, st, p, now)
+                continue
+            if buy and not on:                           # 그사이 자동 매매를 껐으면 사지 않아요 (팔기는 그대로)
+                drop(st, p, f"⏸ {p['name']}: 자동 매매가 꺼져 있어서 주문하지 않았어요.")
+                continue
+            if buy and p["kind"] == "swing" and now < datetime.fromisoformat(p["go"]):
+                continue
+            late = (buy and p["kind"] == "kr5" and (not session_open("kr", now) or
+                                                    now > datetime.fromisoformat(p["exp"]) + timedelta(minutes=10))) or \
+                   (buy and p["kind"] == "swing" and now > datetime.fromisoformat(p["go"]) + SWING_LATE) or \
+                   (not buy and now > datetime.fromisoformat(p["exp"]) + timedelta(days=1))
+            if late:
+                drop(st, p, f"⌛ {p['name']}: 주문할 시간이 지나서 주문하지 않았어요.")
+                continue
+            if not session_open(p["mk"], now):
+                continue
+            (buy_now if buy else sell_now)(rt, api, st, p, now)
+        except Retry as e:
+            p["tries"] = int(p.get("tries") or 0) + 1
+            touch()
+            if p["status"] == "ok" and p["tries"] >= 10:
+                fail(st, p, now, str(e) or "여러 번 시도했지만 끝내지 못했어요")
         except Exception as e:
-            p["status"], p["why"] = "fail", why_ko(e)
-            refund(st, p)
-            note(st, now, p["kind"], p["mk"], p["name"], "buy" if p["side"] == "BUY" else "sell", ok=False, why=p["why"])
-            tg_text(f"⚠ 자동 {'매수' if p['side'] == 'BUY' else '매도'} 못 했어요 · {p['name']}\n{p['why']}")
-            RUN_NOTE.append("실패")
+            if p["status"] == "sending":                 # 전송 뒤의 오류는 결과를 모르는 것 → 다음 실행에 확인
+                touch()
+                print(f"자동 매매 주문 결과 확인 대기 ({type(e).__name__})")
+            else:
+                fail(st, p, now, why_ko(e))
+
+
+def fail(st, p, now, why):
+    p["status"], p["why"] = "fail", why
+    refund(st, p)
+    note(st, now, p["kind"], p["mk"], p["name"], "buy" if p["side"] == "BUY" else "sell", ok=False, why=why)
+    tg_text(f"⚠ 자동 {'매수' if p['side'] == 'BUY' else '매도'} 못 했어요 · {p['name']}\n{why}")
+    RUN_NOTE.append("실패")
+
+
+def drop(st, p, text):
+    p["status"] = "expired"
+    refund(st, p)
+    touch()
+    tg_text(text)
 
 
 def refund(st, p):
@@ -504,87 +557,230 @@ def refund(st, p):
         d = kday(datetime.fromisoformat(p["ok_at"]))
         if st["day"].get(d):
             st["day"][d] -= 1
+        p["ok_at"] = None
 
 
-def buy_now(api, st, p, now):
-    acct = api.acct(st)
+def loss_stop(st, c, now):
+    """오늘 손실 한도에 닿았나 → 이유 또는 None"""
+    d = (st.get("loss") or {}).get(kday(now)) or {}
+    if int(d.get("n") or 0) >= LOSS_N:
+        return f"오늘 자동 매매 손실이 {d['n']}번이라 새로 사지 않아요"
+    if float(d.get("krw") or 0) >= c["amt"] * LOSS_PCT:
+        return f"오늘 자동 매매 손실이 약 {float(d['krw']):,.0f}원이라 새로 사지 않아요"
+    return None
+
+
+def buy_now(rt, api, st, p, now):
+    stop_why = loss_stop(st, cfg(), now)
+    if stop_why:
+        raise TossError("daily-loss", stop_why)
+    if api.left() < CALL_RESERVE:                        # 팔기 · 손절에 쓸 호출은 남겨 둬요
+        raise TossError("proxy-cap")
     mk = p["mk"]
+    px, _, _ = last_price(rt, p, now, now - timedelta(minutes=30))
+    if px is not None and px <= float(p["stop"]):
+        raise TossError("below-stop", "가격이 이미 손절가 아래라 사지 않았어요")
+    if px is not None and p["kind"] == "swing" and px > float(p["ref"]) * 1.03:
+        raise TossError("gap-up", "시작 가격이 어제 종가보다 3% 넘게 높아서 사지 않았어요")
+    acct = api.acct(st)
+    if held_qty(api, acct, p["sym"]) > 0:                # 직접 산 주식과 섞이면 구분할 수 없어서 아예 안 사요
+        raise TossError("already-held", "직접 갖고 계신 종목이라 자동으로 사지 않아요 (섞이면 구분할 수 없어요)")
     body = {"clientOrderId": f"tn-{p['id']}", "symbol": p["sym"], "side": "BUY", "quantity": str(int(p["qty"]))}
     if p["kind"] == "kr5":
         body.update(orderType="LIMIT", price=str(int(p["buy"])), timeInForce="DAY")
         need, cur = p["qty"] * p["buy"], "KRW"
     else:
         body.update(orderType="MARKET")
-        need, cur = p["qty"] * p["ref"] * 1.02, ("KRW" if mk == "kr" else "USD")
+        need, cur = p["qty"] * p["ref"] * 1.03, ("KRW" if mk == "kr" else "USD")
     bp = api.call("GET", "/api/v1/buying-power", acct=acct, params={"currency": cur})
     have = float(str((bp or {}).get("cashBuyingPower") or 0).replace(",", "") or 0)
     if have + 1e-9 < need:
         raise TossError("insufficient-buying-power", f"필요 약 {_money(mk, need)} · 가능 {_money(mk, have)}")
-    res = api.call("POST", "/api/v1/orders", acct=acct, body=body)
+    submit(api, st, p, body, now)
+
+
+def held_qty(api, acct, sym):
+    """토스증권 계좌에 이미 있는 그 종목 수량 (모르면 오류를 내서 사지 않아요)"""
+    j = api.call("GET", "/api/v1/holdings", acct=acct)
+    if not isinstance(j, dict) or not isinstance(j.get("items"), list):
+        raise TossError("holdings", "보유 종목을 확인하지 못해서 사지 않았어요")
+    q = 0.0
+    for i in j["items"]:
+        s = str((i or {}).get("symbol") or "")
+        if s == sym or s == "A" + sym:
+            q += float(str(i.get("quantity") or 0).replace(",", "") or 0)
+    return q
+
+
+def submit(api, st, p, body, now):
+    """① 먼저 저장 → ② 전송 → ③ 마무리"""
+    p.update(status="sending", body=body, sent_at=now.isoformat())
+    touch()
+    try:
+        save(now)
+    except Exception:
+        p["status"] = "ok"                               # 저장이 안 되면 주문도 안 보내요
+        p.pop("sent_at", None)
+        raise Retry("기록을 저장하지 못해 주문하지 않았어요") from None
+    post(api, st, p, now)
+
+
+def post(api, st, p, now):
+    try:
+        res = api.call("POST", "/api/v1/orders", acct=api.acct(st), body=p["body"])
+    except TossError as e:
+        if unsure(e) or e.code in ("token", "proxy-cap"):
+            raise Retry() from None                      # 결과를 모름 → 'sending' 그대로 두고 다음 실행에 확인
+        rejected(st, p, now, why_ko(e))
+        return
     oid = str((res or {}).get("orderId") or "")
     if not oid:
-        raise TossError("no-order-id", "주문 번호를 받지 못했어요")
-    pos = {"id": p["id"], "prop": p["id"], "kind": p["kind"], "mk": mk, "yt": p["yt"], "sym": p["sym"], "name": p["name"],
-           "order_id": oid, "otype": body["orderType"], "limit": p.get("buy"), "qty": int(p["qty"]), "filled": 0, "avg": None,
-           "stop": p["stop"], "tgt": p.get("tgt"), "swing_id": p.get("swing_id"), "status": "ordered",
-           "ordered": now.isoformat(), "checked": None}
-    st["pos"].append(pos)
+        raise Retry()
+    placed(st, p, oid, now)
+
+
+def rejected(st, p, now, why):
+    """토스증권이 확실히 거절함"""
+    pos = next((x for x in st["pos"] if x["id"] == p.get("pos")), None)
+    if pos:
+        pos["status"] = "open"
+    fail(st, p, now, why)
+
+
+def settle(api, st, p, now):
+    """보냈는데 결과를 모르는 주문: 10분 안이면 똑같이 다시 물어보고, 지났으면 주문 목록에서 찾아요"""
+    sent = datetime.fromisoformat(p["sent_at"])
+    if now - sent < RESEND and session_open(p["mk"], now):
+        return post(api, st, p, now)
+    b, day = p["body"], sent.astimezone(KST).date()
+    found = []
+    for s in ("OPEN", "CLOSED"):
+        q = {"status": s, "symbol": b["symbol"], "from": day.isoformat(), "to": (day + timedelta(days=1)).isoformat()}
+        if s == "CLOSED":
+            q["limit"] = 100
+        j = api.call("GET", "/api/v1/orders", acct=api.acct(st), params=q)
+        if not isinstance(j, dict) or not isinstance(j.get("orders"), list):
+            raise Retry()
+        found += j["orders"]
+    known = {str(x.get("order_id")) for x in st["pos"]} | {str(x.get("sell_order")) for x in st["pos"]}
+    for o in found:
+        try:
+            at = datetime.fromisoformat(str(o.get("orderedAt")))
+            at = at if at.tzinfo else at.replace(tzinfo=KST)
+            same = o.get("side") == b["side"] and o.get("orderType") == b["orderType"] and \
+                float(o.get("quantity") or 0) == float(b["quantity"]) and str(o.get("orderId")) not in known and \
+                -timedelta(minutes=1) <= at - sent <= RESEND + timedelta(minutes=2)
+        except (TypeError, ValueError):
+            continue
+        if same:
+            return placed(st, p, str(o["orderId"]), now)
+    rejected(st, p, now, "토스증권 응답이 없었고 주문 목록에도 없어요. 토스증권 앱에서 한 번 확인해 주세요")
+
+
+def placed(st, p, oid, now):
+    mk = p["mk"]
+    if p["side"] == "BUY":
+        st["pos"].append({"id": p["id"], "prop": p["id"], "kind": p["kind"], "mk": mk, "yt": p["yt"], "sym": p["sym"], "name": p["name"],
+                          "order_id": oid, "otype": p["body"]["orderType"], "limit": p.get("buy"), "qty": int(p["qty"]), "filled": 0,
+                          "sold": 0, "avg": None, "stop": p["stop"], "tgt": p.get("tgt"), "swing_id": p.get("swing_id"),
+                          "status": "ordered", "ordered": p.get("sent_at") or now.isoformat(), "checked": None})
+        note(st, now, p["kind"], mk, p["name"], "order", qty=int(p["qty"]), px=p.get("buy"))
+        text = f"📨 토스증권에 주문 넣었어요 · {p['name']} {int(p['qty'])}주 · " + \
+               (f"지정가 {_money(mk, p['buy'])} (오늘 안 닿으면 자동 취소)" if p["kind"] == "kr5" else "시장가")
+        RUN_NOTE.append("주문")
+    else:
+        pos = next((x for x in st["pos"] if x["id"] == p["pos"]), None)
+        if pos:
+            pos.update(sell_order=oid, status="selling", checked=None)
+        note(st, now, "sell", mk, p["name"], "sell-order", qty=int(p["body"]["quantity"]))
+        text = f"📨 토스증권에 시장가 매도 넣었어요 · {p['name']} {p['body']['quantity']}주"
+        RUN_NOTE.append("매도")
     p["status"] = "done"
-    note(st, now, p["kind"], mk, p["name"], "order", qty=pos["qty"], px=p.get("buy"))
-    tg_text(f"📨 토스증권에 주문 넣었어요 · {p['name']} {pos['qty']}주 · "
-            + (f"지정가 {_money(mk, p['buy'])} (오늘 안 닿으면 자동 취소)" if p["kind"] == "kr5" else "시장가"))
-    RUN_NOTE.append("주문")
+    touch()
+    try:
+        save(now)                                        # 실패해도 서버에는 'sending'이 남아 있어서 다음 실행이 이어받아요
+    except Exception as e:
+        print(f"자동 매매 저장 실패 ({type(e).__name__})")
+    tg_text(text)
 
 
-def sell_now(api, st, p, now):
-    acct = api.acct(st)
+def sell_now(rt, api, st, p, now):
     pos = next((x for x in st["pos"] if x["id"] == p["pos"]), None)
     if not pos:
         raise TossError("no-position", "기록에 없는 종목이에요")
-    if pos.get("cond_id"):
-        try:
-            api.call("DELETE", f"/api/v1/conditional-orders/{pos['cond_id']}", acct=acct)
-        except TossError as e:
-            if "not-found" not in e.code and "404" not in e.code:
-                raise
-        pos["cond_id"] = None
-    sq = sellable(api, acct, pos)
-    if sq <= 0:
-        pos["status"], pos["closed"] = "closed", now.isoformat()
+    acct = api.acct(st)
+    if pos.get("cond_id") and pos["status"] == "open":
+        sync_cond(api, st, pos, now)                     # 걸어 둔 주문이 이미 팔았는지 먼저 확인
+        if pos["status"] == "open" and pos.get("cond_id"):
+            if pos.get("cond_order"):                    # 조건이 닿아 나간 지정가가 아직 안 팔림 → 취소하고 다시
+                cancel_order(api, acct, pos["cond_order"])
+                raise Retry("걸려 있던 매도 주문이 아직 안 풀렸어요. 토스증권 앱에서 확인해 주세요")
+            cancel_cond(api, acct, pos)
+    if pos["status"] == "closed" or ours(pos) <= 0:
         p["status"] = "done"
-        note(st, now, pos["kind"], pos["mk"], pos["name"], "sold-already")
-        return tg_text(f"ℹ {pos['name']}: 이미 팔렸어요 (조건주문이 먼저 실행됐거나 직접 파셨어요).")
-    res = api.call("POST", "/api/v1/orders", acct=acct, body={"clientOrderId": f"tn-{p['id']}", "symbol": pos["sym"],
-                                                               "side": "SELL", "orderType": "MARKET", "quantity": str(int(sq))})
-    pos["sell_order"], pos["status"] = str((res or {}).get("orderId") or ""), "selling"
-    p["status"] = "done"
-    note(st, now, pos["kind"], pos["mk"], pos["name"], "sell-order", qty=int(sq))
-    tg_text(f"📨 토스증권에 시장가 매도 넣었어요 · {pos['name']} {int(sq)}주")
-    RUN_NOTE.append("매도")
-
-
-def sellable(api, acct, pos):
+        return touch()
     j = api.call("GET", "/api/v1/sellable-quantity", acct=acct, params={"symbol": pos["sym"]})
-    for k in ("sellableQuantity", "quantity", "orderableQuantity"):
-        if isinstance(j, dict) and j.get(k) is not None:
-            try:
-                return int(float(str(j[k])))
-            except ValueError:
-                pass
-    return int(pos.get("filled") or 0)
+    if not isinstance(j, dict) or j.get("sellableQuantity") is None:
+        raise Retry("팔 수 있는 수량을 확인하지 못했어요")
+    can = int(float(str(j["sellableQuantity"]).replace(",", "")))
+    if can <= 0:
+        if held_qty(api, acct, pos["sym"]) > 0:
+            raise Retry("다른 주문에 묶여 있어서 팔 수 없어요. 토스증권 앱에서 확인해 주세요")
+        p["status"] = "done"
+        return close_pos(st, pos, now, None, f"ℹ {pos['name']}: 이미 계좌에 없어요 (직접 파신 것으로 볼게요).")
+    n = min(ours(pos), can)                              # 이 도구로 산 수량까지만
+    submit(api, st, p, {"clientOrderId": f"tn-{p['id']}", "symbol": pos["sym"], "side": "SELL", "orderType": "MARKET",
+                        "quantity": str(n)}, now)
+
+
+def cancel_order(api, acct, oid):
+    try:
+        api.call("POST", f"/api/v1/orders/{oid}/cancel", acct=acct, body={})
+    except TossError as e:
+        if unsure(e) or e.status in (409, 422):          # 이미 체결 · 처리 중 → 다음 확인에서 결과를 봐요
+            return
+        raise
+
+
+def cancel_cond(api, acct, pos):
+    try:
+        api.call("DELETE", f"/api/v1/conditional-orders/{pos['cond_id']}", acct=acct)
+    except TossError as e:
+        if e.status == 409 or unsure(e):
+            raise Retry("걸어 둔 조건주문을 취소하지 못했어요. 토스증권 앱에서 확인해 주세요") from None
+        if e.status != 404:
+            raise
+    pos["cond_id"] = None
+    touch()
 
 
 # ---------- 체결 확인 · 조건주문 ----------
 
-def last_price(rt, pos, now):
-    """엔진이 받는 무료 시세로 최근 가격 (중계 호출 없이) → (최근가, 오늘 저가)"""
+def last_price(rt, pos, now, since=None):
+    """무료 시세로 → (최근가, since 뒤 저가, since 뒤 고가). 국장은 네이버 실시간, 안 되면 야후 (중계 호출 없음)"""
+    m = None
+    if pos["mk"] == "kr":
+        try:
+            import naver_kr
+            m = naver_kr.fetch([pos["yt"]], now).get(pos["yt"])
+        except Exception:
+            m = None
+    if m is None or not len(m):
+        try:
+            m = rt.fetch_many([pos["yt"]], "1d", "1m").get(pos["yt"])
+        except Exception:
+            m = None
     try:
-        m = rt.fetch_many([pos["yt"]], "1d", "1m").get(pos["yt"])
-        if m is not None and len(m):
-            return float(m["Close"].iloc[-1]), float(m["Low"].min()), float(m["High"].max())
+        m = m.dropna(subset=["Close"])
+        if not len(m):
+            return None, None, None
+        px = float(m["Close"].iloc[-1])
+        if since is not None:                            # 사기 전 가격으로 '손절가에 닿았다'고 잘못 보지 않게
+            idx = m.index if m.index.tz is not None else m.index.tz_localize("UTC")
+            m = m[idx > since]
+        return (px, float(m["Low"].min()), float(m["High"].max())) if len(m) else (px, None, None)
     except Exception:
-        pass
-    return None, None, None
+        return None, None, None
 
 
 def follow(rt, book, now, fast=False):
@@ -593,7 +789,7 @@ def follow(rt, book, now, fast=False):
     for pos in [x for x in st["pos"] if x["status"] in ("ordered", "open", "selling")]:
         try:
             if pos["status"] == "ordered":
-                check_order(rt, book, now, st, pos, fast)
+                check_order(rt, book, now, st, pos)
             elif pos["status"] == "selling":
                 check_sell(book, now, st, pos)
             elif not fast:
@@ -602,141 +798,215 @@ def follow(rt, book, now, fast=False):
             print(f"자동 매매 확인 실패 ({type(e).__name__})")
 
 
-def check_order(rt, book, now, st, pos, fast):
-    last = datetime.fromisoformat(pos["checked"]) if pos.get("checked") else None
+def _since(pos, key):
+    return datetime.fromisoformat(pos[key]) if pos.get(key) else None
+
+
+def exec_of(o):
+    ex = (o or {}).get("execution") or {}
+    n = int(float(str(ex.get("filledQuantity") or 0).replace(",", "") or 0))
+    px = float(str(ex.get("averageFilledPrice") or 0).replace(",", "") or 0) or None
+    return str((o or {}).get("status") or ""), n, px
+
+
+def check_order(rt, book, now, st, pos):
+    last = _since(pos, "checked")
     closed = not session_open(pos["mk"], now)
-    if pos["otype"] == "MARKET":
-        due = last is None or now - last >= timedelta(minutes=2)
-    elif fast:
-        return
-    elif closed:
-        due = not pos.get("closed_chk")                 # 장이 끝나면 당일 주문은 자동 취소 → 결과 한 번 확인
-        pos["closed_chk"] = True
+    if closed:                                           # 장이 끝나면 당일 주문은 자동 취소 → 결과가 나올 때까지 확인
+        n = int(pos.get("closed_n") or 0)
+        gap = timedelta(minutes=10) if n < 6 else timedelta(hours=6)
+    elif pos["otype"] == "MARKET":
+        gap = timedelta(minutes=1)
     else:
-        px, lo, _ = last_price(rt, pos, now)
-        touched = lo is not None and pos.get("limit") and lo <= pos["limit"]
-        gap = timedelta(minutes=10) if touched else LIMIT_CHECK
-        due = last is None or now - last >= gap
-    if not due:
+        _, lo, _ = last_price(rt, pos, now, datetime.fromisoformat(pos["ordered"]) - timedelta(minutes=1))
+        gap = timedelta(minutes=2) if lo is not None and pos.get("limit") and lo <= pos["limit"] else FILL_CHECK
+    if last is not None and now - last < gap:
         return
     api = Api(book, now)
-    o = api.call("GET", f"/api/v1/orders/{pos['order_id']}", acct=api.acct(st))
+    stt, filled, avg = exec_of(api.call("GET", f"/api/v1/orders/{pos['order_id']}", acct=api.acct(st)))
     pos["checked"] = now.isoformat()
+    if closed:
+        pos["closed_n"] = int(pos.get("closed_n") or 0) + 1
     touch()
-    stt = str((o or {}).get("status") or "")
-    ex = (o or {}).get("execution") or {}
-    filled = int(float(str(ex.get("filledQuantity") or 0)))
-    avg = float(str(ex.get("averageFilledPrice") or 0) or 0) or None
     if stt == "FILLED" or (stt in ("CANCELED", "REJECTED") and filled > 0):
         pos.update(status="open", filled=filled, avg=avg, opened=now.isoformat())
         note(st, now, pos["kind"], pos["mk"], pos["name"], "filled", qty=filled, px=avg)
         tg_text(f"✅ 체결됐어요 · {pos['name']} {filled}주 · 평균 {_money(pos['mk'], avg or 0)}")
-        protect(api, st, pos, now)
         RUN_NOTE.append("체결")
+        protect(api, st, pos, now)
     elif stt in ("CANCELED", "REJECTED"):
         pos.update(status="canceled", closed=now.isoformat())
         note(st, now, pos["kind"], pos["mk"], pos["name"], "canceled", ok=stt == "CANCELED")
         tg_text(f"ℹ {pos['name']}: 매수 기준가에 안 닿아 주문이 취소됐어요 (체결 0주)." if stt == "CANCELED"
                 else f"⚠ {pos['name']}: 토스증권이 주문을 거절했어요.")
+    elif stt == "PARTIAL_FILLED" and filled > 0 and not closed:
+        cancel_order(api, api.acct(st), pos["order_id"])  # 일부만 사졌으면 나머지는 취소 → 산 만큼 바로 손절을 걸어요
 
 
 def check_sell(book, now, st, pos):
-    last = datetime.fromisoformat(pos["checked"]) if pos.get("checked") else None
-    if last and now - last < timedelta(minutes=2):
+    last = _since(pos, "checked")
+    if last and now - last < timedelta(minutes=1 if session_open(pos["mk"], now) else 30):
         return
     api = Api(book, now)
-    o = api.call("GET", f"/api/v1/orders/{pos['sell_order']}", acct=api.acct(st))
+    stt, n, px = exec_of(api.call("GET", f"/api/v1/orders/{pos['sell_order']}", acct=api.acct(st)))
     pos["checked"] = now.isoformat()
     touch()
-    stt = str((o or {}).get("status") or "")
-    ex = (o or {}).get("execution") or {}
-    if stt == "FILLED":
-        px = float(str(ex.get("averageFilledPrice") or 0) or 0)
-        r = (px / pos["avg"] - 1) * 100 if pos.get("avg") and px else None
-        pos.update(status="closed", closed=now.isoformat(), exit=px, ret=round(r, 2) if r is not None else None)
-        note(st, now, pos["kind"], pos["mk"], pos["name"], "sold", qty=pos["filled"], px=px)
-        tg_text(f"🔵 팔렸어요 · {pos['name']} · {_money(pos['mk'], px)}" + (f" ({r:+.2f}%, 수수료 전)" if r is not None else ""))
+    if stt == "FILLED" or (stt in ("CANCELED", "REJECTED") and n > 0):
+        sold(st, pos, now, n, px, "🔵 팔렸어요")
+        if pos["status"] != "closed":
+            pos["status"] = "open"
     elif stt in ("CANCELED", "REJECTED"):
-        pos["status"] = "open"
-        tg_text(f"⚠ {pos['name']}: 매도 주문이 체결되지 않았어요 ({stt}). 토스증권 앱에서 확인해 주세요.")
+        pos["status"] = "open"                           # 조건주문은 다음 확인에서 다시 걸어요
+        tg_text(f"⚠ {pos['name']}: 매도 주문이 체결되지 않았어요. 손절 조건주문을 다시 걸게요.")
+
+
+def sold(st, pos, now, n, px, title):
+    """n주가 px에 팔림 → 남은 게 없으면 끝"""
+    n = min(int(n), ours(pos))
+    pos["sold"] = int(pos.get("sold") or 0) + n
+    if px:
+        pos["got"] = float(pos.get("got") or 0) + n * px
+    touch()
+    if ours(pos) <= 0:
+        avg = pos["got"] / pos["sold"] if pos.get("got") and pos["sold"] else px
+        close_pos(st, pos, now, avg, f"{title} · {pos['name']}")
+
+
+def close_pos(st, pos, now, px, text):
+    r = (px / pos["avg"] - 1) * 100 if pos.get("avg") and px else None
+    pos.update(status="closed", closed=now.isoformat(), exit=px, ret=round(r, 2) if r is not None else None, cond_id=None)
+    if r is not None and r < 0:
+        d = st.setdefault("loss", {}).setdefault(kday(now), {"n": 0, "krw": 0.0})
+        d["n"] += 1
+        d["krw"] = round(d["krw"] + (pos["avg"] - px) * int(pos["filled"]) * (1 if pos["mk"] == "kr" else FX), 0)
+    note(st, now, pos["kind"], pos["mk"], pos["name"], "sold" if px else "sold-already", qty=pos.get("filled"), px=px)
+    tg_text(text + (f" · {_money(pos['mk'], px)}" if px else "") + (f" ({r:+.2f}%, 수수료 전)" if r is not None else ""))
 
 
 def protect(api, st, pos, now):
-    """체결 직후 토스증권 조건주문: 5분 타점 = 손절·목표 OCO, 스윙 = 손절 하나"""
+    """체결 직후 토스증권 조건주문: 5분 타점 = 목표·손절 OCO, 스윙 = 손절 하나"""
     import realtime_alert as rt
-    mk = pos["mk"]
-    stop = float(pos["stop"])
-    leg_stop = {"orderSide": "SELL", "triggerPrice": str(rt.tick_round(mk, stop)),
-                "orderPrice": str(rt.tick_round(mk, stop * (1 - STOP_SLIP), down=True))}
-    if mk == "kr":
-        leg_stop = {k: (str(int(float(v))) if k != "orderSide" else v) for k, v in leg_stop.items()}
-    body = {"clientOrderId": f"tc-{pos['id']}-{int(stop)}"[:36], "symbol": pos["sym"], "quantity": str(int(pos["filled"])),
-            "orderType": "LIMIT", "first": leg_stop}
-    if pos["kind"] == "kr5" and pos.get("tgt"):
-        tgt = rt.tick_round(mk, float(pos["tgt"]))
-        body.update(type="OCO", second={"orderSide": "SELL", "triggerPrice": str(int(tgt)) if mk == "kr" else str(tgt),
-                                        "orderPrice": str(int(tgt)) if mk == "kr" else str(tgt)},
+    mk, stop, n = pos["mk"], float(pos["stop"]), ours(pos)
+    if n <= 0 or pos.get("cond_id"):
+        return
+
+    def leg(trigger, limit):
+        f = (lambda v: str(int(v))) if mk == "kr" else (lambda v: f"{v:.2f}")
+        return {"orderSide": "SELL", "triggerPrice": f(rt.tick_round(mk, trigger)), "orderPrice": f(rt.tick_round(mk, limit, down=True))}
+
+    cut = leg(stop, stop * (1 - STOP_SLIP))
+    pos["cond_try"], pos["cond_at"] = int(pos.get("cond_try") or 0) + 1, now.isoformat()
+    body = {"clientOrderId": f"tc-{pos['id']}-{pos['cond_try']}"[:36], "symbol": pos["sym"], "quantity": str(n), "orderType": "LIMIT"}
+    if pos["kind"] == "kr5" and pos.get("tgt"):          # 토스 규칙: 첫째 감시가(목표) > 현재가 > 둘째 감시가(손절)
+        body.update(type="OCO", first=leg(float(pos["tgt"]), float(pos["tgt"])), second=cut,
                     expireDate=(now.astimezone(KST).date() + timedelta(days=OCO_DAYS)).isoformat())
     else:
-        body.update(type="SINGLE", expireDate=(now.astimezone(KST).date() + timedelta(days=STOP_DAYS)).isoformat())
+        body.update(type="SINGLE", first=cut, expireDate=(now.astimezone(KST).date() + timedelta(days=STOP_DAYS)).isoformat())
+    touch()
     try:
-        res = api.call("POST", "/api/v1/conditional-orders", acct=api.acct(st), body=body)
-        cid = next((str(v) for k, v in (res or {}).items() if "id" in k.lower() and "client" not in k.lower() and v), "")
-        pos.update(cond_id=cid or None, cond_trigger=stop, cond_type=body["type"], cond_exp=body["expireDate"], cond_fail=None)
+        res = find_cond(api, st, pos, body) if pos["cond_try"] > 1 else None   # 지난번 것이 실은 걸려 있으면 그걸 이어서 써요
+        try:
+            res = res or api.call("POST", "/api/v1/conditional-orders", acct=api.acct(st), body=body)
+        except TossError as e:
+            if not unsure(e):
+                raise
+            res = api.call("POST", "/api/v1/conditional-orders", acct=api.acct(st), body=body)   # 같은 번호라 두 번 걸리지 않아요
+        cid = str((res or {}).get("conditionalOrderId") or "")
+        if not cid:
+            raise TossError("no-conditional-id", "조건주문 번호를 받지 못했어요")
+        pos.update(cond_id=cid, cond_trigger=stop, cond_type=body["type"], cond_exp=body["expireDate"], cond_fail=None,
+                   cond_order=None, cond_seen=now.isoformat())
         note(st, now, pos["kind"], mk, pos["name"], "protect", px=stop)
-        tg_text(f"🛡 토스증권에 조건주문을 걸었어요 · {pos['name']} · 손절 {_money(mk, stop)}"
+        tg_text(f"🛡 토스증권에 조건주문을 걸었어요 · {pos['name']} {n}주 · 손절 {_money(mk, stop)}"
                 + (f" · 목표 {_money(mk, float(pos['tgt']))}" if body["type"] == "OCO" else " (손절가가 오르면 새로 걸어요)"))
     except Exception as e:
+        first = not pos.get("cond_fail")
         pos.update(cond_id=None, cond_fail=why_ko(e))
         note(st, now, pos["kind"], mk, pos["name"], "protect", ok=False, why=pos["cond_fail"])
-        tg_text(f"⚠ 조건주문을 걸지 못했어요 · {pos['name']}\n{pos['cond_fail']}\n토스증권 앱에서 손절가 {_money(mk, stop)} 주문을 직접 걸어 주세요. "
-                "엔진도 손절가를 지켜보다가 지나면 '팔기' 단추를 보내요.")
+        if first:
+            tg_text(f"🚨 손절 조건주문을 걸지 못했어요 · {pos['name']} {n}주\n{pos['cond_fail']}\n"
+                    f"지금 토스증권 앱에서 손절가 {_money(mk, stop)} 주문을 직접 걸어 주세요. 엔진도 10분마다 다시 시도해요.")
+
+
+def find_cond(api, st, pos, body):
+    """응답을 못 받았던 조건주문이 이미 걸려 있나 (같은 종목 · 종류 · 수량 · 감시가)"""
+    j = api.call("GET", "/api/v1/conditional-orders", acct=api.acct(st), params={"status": "OPEN", "symbol": pos["sym"], "limit": 100})
+    if not isinstance(j, dict) or not isinstance(j.get("conditionalOrders"), list):
+        raise TossError("conditional-list", "걸려 있는 조건주문을 확인하지 못했어요")
+    same = lambda k, c: float((c.get(k) or {}).get("triggerPrice") or 0) == float((body.get(k) or {}).get("triggerPrice") or 0)
+    return next((c for c in j["conditionalOrders"] if c.get("type") == body["type"] and same("first", c) and same("second", c)
+                 and float(c.get("quantity") or 0) == float(body["quantity"])), None)
+
+
+def sync_cond(api, st, pos, now):
+    """걸어 둔 조건주문이 팔았는지 토스증권에서 확인 (계좌 전체 수량이 아니라 이 주문만 봐요)"""
+    try:
+        c = api.call("GET", f"/api/v1/conditional-orders/{pos['cond_id']}", acct=api.acct(st))
+    except TossError as e:
+        if e.status != 404:
+            raise
+        pos.update(cond_id=None, cond_order=None)        # 앱에서 직접 지우신 경우 → 다시 걸어요
+        return touch()
+    pos["cond_seen"] = now.isoformat()
+    touch()
+    if not isinstance(c, dict):
+        return
+    done = str(c.get("status") or "") in ("COMPLETED", "EXPIRED")
+    pos["cond_order"] = None
+    n, got, alive = 0, 0.0, False
+    for k in ("first", "second"):
+        oid = (c.get(k) or {}).get("triggeredOrderId")
+        if not oid:
+            continue
+        stt, q, px = exec_of(api.call("GET", f"/api/v1/orders/{oid}", acct=api.acct(st)))
+        n, got = n + q, got + q * (px or 0)
+        if stt not in ("FILLED", "CANCELED", "REJECTED"):
+            pos["cond_order"], alive = str(oid), True
+        else:
+            done = True                                  # 나간 주문이 끝났으면 이 조건주문의 할 일은 끝
+    if alive or not done:
+        return
+    pos["cond_id"] = None
+    if n > 0:
+        sold(st, pos, now, n, got / n if got else None, "🔵 조건주문이 실행돼 팔렸어요")
 
 
 def watch_open(rt, book, now, st, pos):
-    """들고 있는 것: 손절가를 지났는데 남아 있는지 · 스윙 손절가 올리기 · 조건주문 만료"""
-    mk = pos["mk"]
-    if pos["kind"] == "swing" and pos.get("swing_id"):
-        sp = swing_pos(pos["swing_id"])
-        if sp and sp.get("stop") and pos.get("cond_trigger") and float(sp["stop"]) >= float(pos["cond_trigger"]) * (1 + TRAIL_STEP) \
-                and pos.get("trail_day") != kday(now) and session_open(mk, now):
-            api = Api(book, now)
-            try:
-                if pos.get("cond_id"):
-                    api.call("DELETE", f"/api/v1/conditional-orders/{pos['cond_id']}", acct=api.acct(st))
-                pos["stop"], pos["trail_day"] = float(sp["stop"]), kday(now)
-                protect(api, st, pos, now)
-            except Exception as e:
-                tg_text(f"⚠ {pos['name']}: 손절가 올리기 실패 · {why_ko(e)}")
-            touch()
-    exp = pos.get("cond_exp")
-    if exp and kday(now) > exp:
-        propose_sell(pos, now, "조건주문 기간이 끝났어요")
-        pos["cond_exp"] = None
-        touch()
+    """들고 있는 것: 손절이 걸려 있는지 · 팔렸는지 · 스윙 손절가 올리기"""
+    mk, api = pos["mk"], Api(book, now)
+    if ours(pos) <= 0:
+        return close_pos(st, pos, now, None, f"ℹ {pos['name']}: 남은 수량이 없어요")
     if not session_open(mk, now):
         return
-    px, lo, hi = last_price(rt, pos, now)
-    if px is None:
+    px, lo, hi = last_price(rt, pos, now, datetime.fromisoformat(pos["opened"]))
+    seen, stop = _since(pos, "cond_seen"), float(pos["stop"])
+    hit = (lo is not None and lo <= stop) or (pos["kind"] == "kr5" and pos.get("tgt") and hi is not None and hi >= float(pos["tgt"]))
+    if pos.get("cond_id") and (seen is None or now - seen >= (timedelta(minutes=10) if hit or pos.get("cond_order") else timedelta(hours=20))):
+        sync_cond(api, st, pos, now)
+        if pos["status"] == "closed":
+            return
+    if pos["kind"] == "swing" and pos.get("swing_id") and pos.get("trail_day") != kday(now) and not pos.get("cond_order"):
+        sp = swing_pos(pos["swing_id"])
+        new = float((sp or {}).get("stop") or 0)
+        base = float(pos.get("cond_trigger") or stop)
+        if new >= base * (1 + TRAIL_STEP) and (px is None or px > new):
+            if pos.get("cond_id"):
+                sync_cond(api, st, pos, now)
+                if pos["status"] == "closed" or pos.get("cond_order"):
+                    return
+                if pos.get("cond_id"):
+                    cancel_cond(api, api.acct(st), pos)
+            pos["stop"], pos["trail_day"], stop = new, kday(now), new
+            touch()
+    if px is not None and px <= stop * (1 - STOP_SLIP):   # 손절 지정가보다 더 빠졌는데 아직 있음
+        return propose_sell(pos, now, f"손절가 {_money(mk, stop)}보다 많이 내렸는데 아직 들고 있어요", urgent=True)
+    if pos.get("cond_id"):
         return
-    stop = float(pos["stop"])
-    hit_stop = lo is not None and lo <= stop
-    hit_tgt = pos["kind"] == "kr5" and pos.get("tgt") and hi is not None and hi >= float(pos["tgt"])
-    if not (hit_stop or hit_tgt):
-        return
-    last = datetime.fromisoformat(pos["held_chk"]) if pos.get("held_chk") else None
-    if last and now - last < timedelta(minutes=30):
-        return
-    api = Api(book, now)
-    sq = sellable(api, api.acct(st), pos)
-    pos["held_chk"] = now.isoformat()
-    touch()
-    if sq <= 0:
-        pos.update(status="closed", closed=now.isoformat())
-        note(st, now, pos["kind"], mk, pos["name"], "closed-by-broker")
-        tg_text(f"🔵 조건주문이 실행돼 팔렸어요 · {pos['name']} ({'목표가' if hit_tgt and not hit_stop else '손절가'})")
-    elif hit_stop and (px <= stop * (1 - STOP_SLIP) or pos.get("cond_fail")):
-        propose_sell(pos, now, f"손절가 {_money(mk, stop)}를 지났는데 아직 들고 있어요", urgent=True)
+    if px is not None and px <= stop:
+        return propose_sell(pos, now, f"손절가 {_money(mk, stop)}에 닿았는데 조건주문이 없어요", urgent=True)
+    at = _since(pos, "cond_at")
+    if at is None or now - at >= timedelta(minutes=10) or not pos.get("cond_fail"):
+        protect(api, st, pos, now)
 
 
 def swing_pos(sid):
@@ -773,22 +1043,27 @@ def step(rt, book, now, fast=False):
     """5분 실행 · 30초 빠른 확인마다 → 공개 기록용 짧은 문구 (개수만)"""
     if not ab.enabled() or not tg.BOT:
         return ""
-    st = load()
+    st = load()                                          # 기록을 못 읽으면 여기서 멈춰요 (모르는 상태로 주문하지 않게)
+    for job in (lambda: poll_telegram(rt, book, now), lambda: expire(now), lambda: execute_due(rt, book, now),
+                lambda: follow(rt, book, now, fast) if st["pos"] else None):
+        try:
+            job()
+        except Exception as e:
+            print(f"자동 매매 실패 ({type(e).__name__})")
+    bad = False
     try:
-        poll_telegram(rt, book, now)
-        expire(now)
-        execute_due(rt, book, now)
-        if st["pos"]:
-            follow(rt, book, now, fast)
-    except Exception as e:
-        print(f"자동 매매 실패 ({type(e).__name__})")
-    save(now)
+        save(now)
+    except Exception as e:                               # 바뀐 표시가 남아 있어서 다음 확인 때 다시 저장해요
+        bad = True
+        print(f"자동 매매 저장 실패 ({type(e).__name__})")
     if fast:
         return ""
     held = sum(1 for x in st["pos"] if x["status"] in ("ordered", "open", "selling"))
     c = cfg()
-    bits = [("켬" if c["on"] else "꺼짐")] + ([f"보유 {held}"] if held else []) + \
+    bits = [("켬" if c["on"] else "꺼짐")] + ([f"보유 {held}"] if held else []) + (["저장 실패"] if bad else []) + \
            [f"{k} {RUN_NOTE.count(k)}" for k in ("제안", "승인", "주문", "체결", "매도", "실패") if RUN_NOTE.count(k)]
-    quiet = not c["on"] and not held and not RUN_NOTE
+    quiet = not c["on"] and not held and not RUN_NOTE and not bad
     RUN_NOTE.clear()
     return "" if quiet else " · 자동 매매 " + " ".join(bits)
+
+# ---- 파일 끝 ----
