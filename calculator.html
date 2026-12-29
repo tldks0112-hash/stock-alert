@@ -1,0 +1,60 @@
+<div id="ipo-calc" style="max-width:680px;margin:0 auto;font-family:'Apple SD Gothic Neo','Malgun Gothic',sans-serif;color:#1e2837;line-height:1.6">
+<p>공모가와 청약 주수, 증권사별 물량과 청약 건수를 넣으면 <b>균등·비례 예상 배정 주수</b>, 필요한 증거금, 환불금, 상장 첫날 예상 손익을 바로 계산해요. 숫자는 증권사 공고와 청약 마감 경쟁률을 보고 넣어 주세요.</p>
+<div style="background:#f3f6fa;border-radius:12px;padding:18px 18px 8px">
+<div class="row"><label>공모가 (원)</label><input id="c_price" type="number" value="10000" min="0"></div>
+<div class="row"><label>내 청약 주수</label><input id="c_qty" type="number" value="10" min="0"></div>
+<div class="row"><label>증거금률 (%)</label><input id="c_margin" type="number" value="50" min="0" max="100"></div>
+<div class="row"><label>청약 수수료 (원)</label><input id="c_fee" type="number" value="2000" min="0"></div>
+<hr style="border:none;border-top:1px solid #dde2e8;margin:12px 0">
+<div class="row"><label>이 증권사 일반청약 물량 (주)</label><input id="c_alloc" type="number" value="300000" min="0"></div>
+<div class="row"><label>이 증권사 청약 건수 (명)</label><input id="c_count" type="number" value="400000" min="0"></div>
+<div class="row"><label>비례 경쟁률 (:1)</label><input id="c_ratio" type="number" value="1500" min="0"></div>
+<hr style="border:none;border-top:1px solid #dde2e8;margin:12px 0">
+<div class="row"><label>상장 첫날 예상 (공모가 대비 %)</label><input id="c_up" type="number" value="50"></div>
+</div>
+<div id="c_out" style="margin-top:16px"></div>
+<ul style="font-size:14px;color:#555;margin-top:18px">
+<li><b>균등 배정</b>: 일반청약 물량의 절반을 최소 수량 이상 청약한 사람에게 똑같이 나눠요. 1주씩 돌아가지 않으면 추첨으로 정해서 "1주 받을 확률"로 보여 드려요.</li>
+<li><b>비례 배정</b>: 나머지 절반을 넣은 증거금(주수)에 비례해 나눠요. 비례 경쟁률은 청약 마감 후 증권사에서 공개해요.</li>
+<li>같은 공모주는 한 증권사에서만 청약할 수 있어요. 계산 결과는 추정치이고 실제 배정과 다를 수 있어요.</li>
+</ul>
+<p style="font-size:14px">📢 청약 일정·경쟁률을 매일 받아 보려면 <a href="https://t.me/ipo_alarm_kr">텔레그램 채널</a> · 📊 청약 기록을 자동 정리하려면 <a href="https://kmong.com/gig/882628">공모주 청약 관리 엑셀</a></p>
+<p style="font-size:12px;color:#888">※ 투자 권유가 아니에요. 세금·매도 수수료는 반영하지 않았어요.</p>
+<style>
+#ipo-calc .row{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}
+#ipo-calc label{font-size:15px;flex:1}
+#ipo-calc input{width:150px;padding:8px 10px;border:1px solid #c9d1db;border-radius:8px;font-size:15px;text-align:right}
+#ipo-calc .card{background:#1f3a5f;color:#fff;border-radius:12px;padding:16px 18px}
+#ipo-calc .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+#ipo-calc .cell{background:#fff;border:1px solid #dde2e8;border-radius:10px;padding:10px 12px}
+#ipo-calc .cell b{display:block;font-size:18px;color:#1f3a5f}
+#ipo-calc .cell span{font-size:13px;color:#69737f}
+</style>
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var won=function(n){return (isFinite(n)?Math.round(n):0).toLocaleString('ko-KR')+'원'};
+  var sh=function(n){return (isFinite(n)?n:0).toLocaleString('ko-KR',{maximumFractionDigits:2})+'주'};
+  function calc(){
+    var p=+$('c_price').value||0, q=+$('c_qty').value||0, m=(+$('c_margin').value||0)/100, fee=+$('c_fee').value||0;
+    var a=+$('c_alloc').value||0, n=+$('c_count').value||0, r=+$('c_ratio').value||0, up=(+$('c_up').value||0)/100;
+    var even=n>0?(a*0.5)/n:0, evenFloor=Math.floor(even), evenProb=even-evenFloor;
+    var prop=r>0?q/r:0;
+    var exp=even+prop;
+    var deposit=p*q*m;
+    var got=Math.min(q, exp);
+    var refund=Math.max(0, deposit-p*got-(got>0?fee:0));
+    var profit=got*p*up-(got>0?fee:0);
+    var evenTxt = even>=1 ? sh(evenFloor)+(evenProb>0.005?' + 1주 더 받을 확률 '+Math.round(evenProb*100)+'%':'') : '1주 받을 확률 '+Math.round(even*100)+'%';
+    $('c_out').innerHTML='<div class="card"><div style="font-size:14px;opacity:.85">예상 배정 (평균 기대값)</div><div style="font-size:26px;font-weight:bold">약 '+sh(got)+'</div>'+
+      '<div style="font-size:14px;opacity:.85">균등 '+evenTxt+' · 비례 약 '+sh(prop)+'</div></div>'+
+      '<div class="grid"><div class="cell"><span>필요 증거금</span><b>'+won(deposit)+'</b></div>'+
+      '<div class="cell"><span>예상 환불금</span><b>'+won(refund)+'</b></div>'+
+      '<div class="cell"><span>배정 금액</span><b>'+won(got*p)+'</b></div>'+
+      '<div class="cell"><span>첫날 예상 손익 (수수료 뺀)</span><b style="color:'+(profit<0?'#c00000':'#00843d')+'">'+won(profit)+'</b></div></div>';
+  }
+  ['c_price','c_qty','c_margin','c_fee','c_alloc','c_count','c_ratio','c_up'].forEach(function(id){$(id).addEventListener('input',calc)});
+  calc();
+})();
+</script>
+</div>
