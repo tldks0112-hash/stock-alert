@@ -29,6 +29,8 @@ FLOOR = 4                      # 이 점수 이상 후보만 저장
 UNIT = 100                     # 알림마다 100만원 (결과 단위: 만원)
 CARD_SCORE = 6                 # 과거 성적(성적표)을 만들 때 쓰는 기준 (지금 실전과 같음)
 RUN = datetime.now(rt.KST).strftime("%Y%m%d-%H%M")
+TREND_ATR, TREND_DAYS = 3.0, 40   # 2026-12-29 시험: 목표가 없이 '가장 높았던 종가 − ATR 3배'로 따라 올라가는 손절 · 최대 40거래일
+TREND_CFG = [(s, need) for s in (6, 7, 8) for need in ((), ("시장",), ("시장", "변동성"), ("시장", "추세"), ("추세",), ("시장", "추세", "변동성"))]
 
 
 def sim_one(h_arr, idx, a, half):
@@ -78,6 +80,39 @@ def sim_one(h_arr, idx, a, half):
     return True, float(r - bt.FEE), k, idx[k], still_open
 
 
+def sim_trend(h_arr, idx, dk, a):
+    """후보 하나를 스윙처럼 들고 갔다면: 같은 매수 규칙 · 처음 손절가는 알림의 손절가,
+    날이 바뀔 때마다 어제까지 가장 높았던 종가 − ATR 3배로 손절가를 올림(내리지 않음) · 최대 40거래일
+    → sim_one과 같은 모양 (산 여부, 수익률, 다음 알림 가능 위치, 끝난 시각, 아직 안 끝남)"""
+    o, hi, lo, cl = h_arr
+    n, i = len(cl), a["i"]
+    if i + 1 >= n:
+        return False, None, i, None, False
+    stop = a["stop"]
+    e = next((k for k in range(i + 1, min(n, i + 1 + bt.FILL_BARS)) if lo[k] <= a["buy"]), None)
+    if e is None:
+        return False, None, i + bt.FILL_BARS, None, False
+    entry = min(o[e], a["buy"])
+    if entry <= stop or not (a.get("atr") or 0) > 0:
+        return False, None, e, None, False
+    hc, days, exit_price, k = None, 0, None, e
+    for k in range(e, n):
+        if k > e and dk[k] != dk[k - 1]:            # 새 날: 어제 종가까지 보고 손절가 올리기
+            days += 1
+            hc = cl[k - 1] if hc is None else max(hc, cl[k - 1])
+            stop = max(stop, hc - TREND_ATR * a["atr"])
+            if days >= TREND_DAYS:
+                exit_price = cl[k - 1]
+                break
+        if lo[k] <= stop:
+            exit_price = stop if k == e else min(o[k], stop)
+            break
+    still_open = exit_price is None
+    if still_open:
+        exit_price = cl[-1]
+    return True, float(exit_price / entry - 1 - bt.FEE), k, idx[k], still_open
+
+
 def market_candidates(market, tickers):
     daily, hourly, idx = bt.load_market(market, tickers)
     earn = {}
@@ -97,6 +132,7 @@ def market_candidates(market, tickers):
             cl = h["Close"].to_numpy()
             hold.append(cl[-1] / cl[60] - 1 - bt.FEE)
         arr = (h["Open"].to_numpy(), h["High"].to_numpy(), h["Low"].to_numpy(), h["Close"].to_numpy())
+        dk = np.asarray(bt.local_dates(h.index, rt.TZ[market]))  # 날짜 경계 (그 시장 시간 기준)
         hist[t] = bt.simulate_buys(h, alerts, CARD_SCORE, half=True, once=True)["trades"]
         for a in alerts:
             if a["side"] != "buy" or a["score"] < FLOOR:
@@ -107,6 +143,8 @@ def market_candidates(market, tickers):
             for mode, half in (("half", True), ("fixed", False)):
                 filled, ret, busy, tx, op = sim_one(arr, h.index, a, half)
                 x[mode] = {"filled": filled, "ret": ret, "busy": busy, "tx": tx, "open": op}
+            filled, ret, busy, tx, op = sim_trend(arr, h.index, dk, a)
+            x["trend"] = {"filled": filled, "ret": ret, "busy": busy, "tx": tx, "open": op}
             cands.append(x)
         # 매도 알림 정확도 (점수별): 3일 뒤 가격이 내려갔나
         idx_h, cl_h = h.index, h["Close"].to_numpy()
@@ -229,6 +267,7 @@ def main():
                        "card_ok": x["card"]["ok"], "card_why": x["card"]["why"], "hist_n": x["card"]["n"],
                        "hist_win": x["card"]["win"], "hist_avg": x["card"]["avg"],
                        "filled": x["half"]["filled"], "ret_half": x["half"]["ret"], "ret_fixed": x["fixed"]["ret"],
+                       "ret_trend": x["trend"]["ret"],
                        "risk": x["risk"]} for x in cands]
         post_rows("research_trades", trade_rows)
         grid = []
@@ -243,6 +282,13 @@ def main():
                             grid.append({"run": RUN, "market": market, "min_score": s, "need": ",".join(need),
                                          "card": card, "half": mode == "half", "pause": pause, **m})
         post_rows("research_grid", grid)
+        tr = []                                 # 파는 방법 비교: 지금 방식(반 매도) vs 따라 올라가는 손절 (같은 조건 · 앞·뒤 절반)
+        for s, need in TREND_CFG:
+            for mode in ("half", "trend"):
+                m = metrics(evaluate(cands, s, need, False, mode, False), mid)
+                m.pop("mon", None)
+                tr.append({"score": s, "need": ",".join(need), "mode": mode, **m})
+        summary.setdefault("trend", {})[market] = tr
         grids[market] = [g for g in grid if g["half"] and not g["pause"]]
         sell_stats = {}
         for s in range(4, 11):

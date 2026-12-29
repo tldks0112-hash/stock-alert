@@ -75,6 +75,10 @@ try:                                   # 스윙 타점 (며칠~몇 주 보유 ·
     import swing_alert
 except Exception:
     swing_alert = None
+try:                                   # 매수 타점 켜짐 · 쉼 상태 (앱 안내 · 다시 켜지면 알림)
+    import buy_gate
+except Exception:
+    buy_gate = None
 try:                                   # 의견 답글 메일 (파일이 없어도 엔진은 그대로)
     import mailer
 except ImportError:
@@ -2098,6 +2102,12 @@ def main():
     except Exception as e:
         log(f"스윙 타점 실패 ({app_bridge.why(e)})")
         hold_note += " · 스윙 타점 실패"
+    try:                                          # 시장별 매수 타점 켜짐 · 쉼 (하락장 보호 · 검증된 조건 없음)
+        if buy_gate:
+            hold_note += buy_gate.run(sys.modules[__name__], book, now)
+    except Exception as e:
+        log(f"매수 상태 실패 ({app_bridge.why(e)})")
+        hold_note += " · 매수 상태 실패"
     try:                                          # 월가 픽: 30분마다 새 13F 공시 확인
         if wallst:
             hold_note += wallst.run(sys.modules[__name__], book, now)

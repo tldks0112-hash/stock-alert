@@ -266,8 +266,12 @@ def daily_scan(rt, mk, now, day, after, my_hold):
         st["pos"].append({"id": f"{mk}-{c['yt']}-{day.isoformat()}", "mk": mk, "yt": c["yt"], "name": c["name"], "strat": c["strat"],
                           "sig_day": day.isoformat(), "sig_close": c["close"], "atr": c["atr"], "status": "wait",
                           "entry_day": entry_day, "stop_est": round(c["close"] - ATR_STOP * c["atr"], 4)})
+    il = idx_d.iloc[-1]
+    up = bool(il["Close"] > il["S200"]) if il["S200"] == il["S200"] else None
     st["sig"][mk] = {"day": day.isoformat(), "entry_day": entry_day, "skipped": skipped,
-                     "items": [{k: c[k] for k in ("yt", "name", "strat", "close", "atr")} for c in take]}
+                     "items": [{k: c[k] for k in ("yt", "name", "strat", "close", "atr")} for c in take],
+                     "idx": {"up": up, "gap": round(float(il["Close"] / il["S200"] - 1) * 100, 1) if up is not None else None,
+                             "block": up is False and all(fk == "up" for _, fk in STRATS[mk])}}
     st["scan"][mk] = day.isoformat()
     touch()
     # (c) 알림
