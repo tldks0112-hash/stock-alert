@@ -1325,3 +1325,10 @@ a.swcard { display: flex; flex-direction: column; gap: 6px; color: inherit; text
 .swbt .bh { color: var(--sub); }
 .swbt .bh b { color: var(--sub); font-weight: 600; }
 .swlink { margin: 2px 0 6px; }
+/* 매수 타점 쉬는 중 (하락장 보호 · 검증된 조건 없음) */
+.gatecard summary > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.gatecard .gtrow { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--chip); }
+.gatecard .accb > .gtrow:first-child { border-top: 0; padding-top: 2px; }
+.gatecard .gtrow > b { font-size: 14px; color: var(--ink); }
+.gatecard .gtrow > span { font-size: 13px; color: var(--sub); line-height: 1.5; }
+.gatecard .gnote { margin: 8px 0 0; line-height: 1.55; }

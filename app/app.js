@@ -17,7 +17,7 @@
   var MISS = { '시장약세': '시장 흐름 약함', '추세약세': '종목 추세 약함', '이미오름': '이미 많이 오름', '변동큼': '변동성 큼',
     '실적임박': '실적 발표 임박', '기록부족': '과거 기록 부족', '과거손실': '과거 성적 손실', '🟢연속손실': '최근 연속 손실' };
   var GRADE_RANK = { '낮음': 0, '보통': 1, '높음': 2 };
-  var DEFAULT_PREFS = { markets: ['kr', 'us', 'crypto'], minGrade: '보통', sell: true, sellAll: false, quiet: false, touch: true, exit: true, brief: true, recap: true, wallst: true, hilo: true, swing: true, preset: '', rules: null, protect: null };
+  var DEFAULT_PREFS = { markets: ['kr', 'us', 'crypto'], minGrade: '보통', sell: true, sellAll: false, quiet: false, touch: true, exit: true, brief: true, recap: true, wallst: true, hilo: true, swing: true, gate: true, preset: '', rules: null, protect: null };
   // 매수 알림 조건: 안전 점검 지표 5가지 + 과거 성적 1가지 + 신호 점수
   var GUARDS = [
     ['시장', '시장이 하락장이 아닐 때만', '미장은 S&P500·나스닥, 국장은 코스피·코스닥, 코인은 비트코인 추세로 상승장·횡보장·하락장을 나눠요. 반도체 종목은 SOX 지수까지 함께 봐요'],
@@ -521,7 +521,7 @@
         return '<div class="irow"><span>' + esc(i.n) + '</span><i class="st ' + i.st + '">' + ST_KO[i.st] + '</i><em>200일선 ' + pct(i.gap) + ' · 최근 ' + pct(i.d1) + '</em></div>';
       }).join('');
     }).join('') +
-      '<p class="small" style="margin:6px 0 0">200일·50일 평균과 그 기울기로 나눠요. <b>하락장</b>이면 신호 점수 8점 이상인 강한 신호만 남겨요. 코인은 하락장이면 카톡 매수 알림을 쉬어요.</p>' +
+      '<p class="small" style="margin:6px 0 0">200일·50일 평균과 그 기울기로 나눠요. <b>하락장</b>이면 신호 점수 8점 이상인 아주 강한 신호만 남기고, 기본 설정은 매수 타점을 쉬어요(하락장 보호).</p>' +
       (evs.length ? '<h3 class="pick-h">다가오는 일정 <small class="small">한국 시간</small></h3>' + evs.slice(0, 6).map(function (e) {
         return '<div class="irow"><span>' + esc(e.n) + '</span><b>' + evWhen(e.t) + '</b>' + (e.lvl >= 2 ? '<em class="warn-t">전후 매수 주의</em>' : '<em>주의</em>') + '</div>';
       }).join('') : '');
@@ -946,7 +946,7 @@
     var pos = (sd.pos || []).filter(function (p) { return mks.indexOf(p.mk) >= 0; });
     var wait = pos.filter(function (p) { return p.status === 'wait'; }), open = pos.filter(function (p) { return p.status === 'open'; });
     var cl = (sd.closed || []).filter(function (c) { return mks.indexOf(c.mk) >= 0; });
-    if (!wait.length && !open.length) return S.tab === 'all' ? '<a class="link-row swlink" href="#/swing">🌊 스윙 타점 (며칠~몇 주 들고 가는 방식) 보기 →</a>' : '';
+    if (!wait.length && !open.length) return S.tab === 'all' || S.tab === 'us' ? '<a class="link-row swlink" href="#/swing">🌊 스윙 타점 (며칠~몇 주 들고 가는 방식) 보기 →</a>' : '';
     var rows = [], one = function (k, v) { rows.push('<div class="swl"><span>' + k + '</span><b>' + v + '</b></div>'); };
     if (wait.length) {
       var byMk = mks.map(function (m) { var xs = wait.filter(function (p) { return p.mk === m; }); return xs.length ? (mks.length > 1 ? MARKET[m] + ' ' : '') + swWhen(xs[0].entry_day) + ' 시가' : ''; }).filter(Boolean).join(' · ');
@@ -979,7 +979,8 @@
         var r = x.last && x.entry ? (x.last / x.entry - 1) * 100 : null, gap = x.last && x.stop ? (x.last - x.stop) / x.last * 100 : null;
         return '<button class="swrow"' + swPick(x) + '><span><b>' + esc(x.name) + '</b><small>' + SW_STRAT[x.strat] + ' · ' + (x.days || 1) + '/40일째</small></span><span class="r"><small>산 가격 ' + money(mk, x.entry) + (r == null ? '' : ' · <b class="' + tone(r) + '">' + pct(r) + '</b>') + '</small><small>손절가 <b class="blue">' + money(mk, x.stop) + '</b>' + (gap == null ? '' : gap < 2 ? ' · <b class="warn-t">' + gap.toFixed(1) + '% 남음</b>' : ' · ' + gap.toFixed(1) + '% 아래') + '</small></span></button>';
       }).join('') + '</section>' : '';
-      body += h + (w || o ? w + o : '<p class="empty small">지금 ' + MARKET[mk] + '에 후보나 들고 있는 종목이 없어요. 조건에 맞는 날만 나와요.</p>');
+      var ix = sig && sig.idx;
+      body += h + (w || o ? w + o : '<p class="empty small">' + (ix && ix.block ? MARKET[mk] + '은 지금 하락장이라' + (typeof ix.gap === 'number' ? '(' + IDX_KO[mk] + '가 200일 평균보다 ' + Math.abs(ix.gap).toFixed(0) + '% 아래)' : '') + ' 스윙 매수도 쉬어요. 10년 자료에서 하락장 구간 매수는 손실이 컸어요. 위로 올라오면 자동으로 다시 봐요.' : '지금 ' + MARKET[mk] + '에 후보나 들고 있는 종목이 없어요. 조건에 맞는 날만 나와요.' + (mk === 'us' ? ' 미장 급락 눌림은 시장과 상관없이 봐요.' : '')) + '</p>');
     });
     if (!mks.length) body += '<p class="empty">설정에서 국장이나 미장을 켜면 스윙 타점이 보여요. 코인은 쉬는 중이에요.</p>';
     var cl = (sd.closed || []).filter(function (c) { return mks.indexOf(c.mk) >= 0; }).slice().reverse();
@@ -2896,6 +2897,39 @@
     }).catch(function () { S.open = false; S.codeErr = '연결하지 못했어요. 인터넷 연결을 확인하고 앱을 다시 열어 주세요.'; })
       .then(function () { render(); });
   }
+  // ---------- 매수 타점 켜짐 · 쉼 (2026-12-29): 하락장 보호 · 검증된 조건 없음 → "고장 아님"을 먼저 알려요 ----------
+  var IDX_KO = { kr: '코스피', us: 'S&P500', crypto: '비트코인' };
+  function gateOf(f, mk) {                 // 엔진이 쓴 상태(gate)가 있으면 그것, 없으면 시장 추세 · 주간 설정으로 판단
+    var g = f && f.gate && f.gate[mk];
+    if (g && typeof g.paused === 'boolean') return g;
+    var R = f && f.mctx && f.mctx.regime && f.mctx.regime[mk], ps = findPreset('추천'), r = ps && ps.rules && ps.rules[mk];
+    var main = R && (R.items || []).filter(function (x) { return x.n === IDX_KO[mk]; })[0] || (R && R.items && R.items[0]);
+    var gap = main ? main.gap : null;
+    if (r && r.off) return { paused: true, why: 'off', gap: gap };
+    if (R && (R.st === 'down' || ((r && r.need || ['시장']).indexOf('시장') >= 0 && typeof gap === 'number' && gap < 0))) return { paused: true, why: 'down', gap: gap };
+    return R ? { paused: false, why: '', gap: gap } : null;
+  }
+  function gateWhy(mk, g) {
+    if (g.why === 'off') return '검증된 조건 없음 · 매주 다시 확인해서 생기면 자동으로 켜져요';
+    return '하락장 보호' + (typeof g.gap === 'number' ? ' · ' + IDX_KO[mk] + ' 200일 평균 대비 <b class="' + tone(g.gap) + '">' + pct(g.gap) + '</b>' : '') + ' · 위로 올라오면 자동으로 다시 켜져요';
+  }
+  function buyGateCard(f, pf) {
+    if (!f || S.error) return '';
+    var mks = (S.tab === 'all' ? ['kr', 'us', 'crypto'] : [S.tab]).filter(function (m) { return pf.markets.indexOf(m) >= 0; });
+    var off = mks.map(function (m) { return [m, gateOf(f, m)]; }).filter(function (x) { return x[1] && x[1].paused; });
+    if (!off.length) return '';
+    var sgs = f.swing && f.swing.sig || {}, krSwing = sgs.kr && sgs.kr.idx ? sgs.kr.idx.block : (off.some(function (x) { return x[0] === 'kr' && x[1].why === 'down'; }));
+    var rows = off.map(function (x) { return '<div class="gtrow"><b>' + MARKET[x[0]] + '</b><span>' + gateWhy(x[0], x[1]) + '</span></div>'; }).join('');
+    var notes = [];
+    if (off.some(function (x) { return x[1].why === 'down'; })) notes.push('하락장에서는 신호 점수 8점 이상인 아주 강한 신호만 남기고, 기본 설정은 매수 타점을 쉬어요. 10년 자료에서 하락장 매수는 손실이 컸어요. 국장은 하락장 구간만 따로 시험해 봐도 2018·2019·2022년에 손실이라, 쉬는 쪽이 더 나았어요.');
+    if (off.some(function (x) { return x[1].why === 'off'; })) notes.push('검증된 조건이 없는 시장은 매주 일요일 연구에서 앞·뒤 기간 모두 이익인 조건이 생기면 자동으로 다시 켜요.');
+    if (mks.indexOf('kr') >= 0 && krSwing) notes.push('🌊 국장 스윙 타점도 하락장이라 쉬어요.');
+    if (mks.indexOf('us') >= 0) notes.push('🌊 미장 스윙 타점(급락 눌림)은 시장과 상관없이 계속 봐요.');
+    return '<details class="card acc gatecard"' + (S.gateOpen ? ' open' : '') + '><summary data-gate="1"><span><b>⏸ 매수 타점 쉬는 중 · ' + off.map(function (x) { return MARKET[x[0]]; }).join('·') + '</b>' +
+      '<small class="small">고장이 아니에요. 매도·손절·보유 종목 알림은 계속 와요.</small></span><span class="chev" aria-hidden="true"></span></summary><div class="accb">' + rows +
+      notes.map(function (t) { return '<p class="small gnote">' + t + '</p>'; }).join('') +
+      '<p class="small gnote">다시 켜지면 푸시로 알려 드려요' + (pf.push ? '' : ' (설정에서 푸시 알림을 켜야 와요)') + '. 설정 › 받을 알림 종류에서 끌 수 있어요.</p></div></details>';
+  }
   function noBuyNote(f, pf, mine) {        // 매수 알림이 없을 때 이유 설명 (고장 아님)
     if (!f || S.error || mine.some(function (a) { return a.side === 'buy'; })) return '';
     var mks = (S.tab === 'all' ? ['kr', 'us', 'crypto'] : [S.tab]).filter(function (m) { return pf.markets.indexOf(m) >= 0; });
@@ -2932,7 +2966,7 @@
     return top('<h1 class="ltitle brand">타점노트<span class="tag">무료 베타</span></h1>',
       '<span style="display:flex"><button class="icon-btn" data-act="refresh" aria-label="새로고침">' + ICON.refresh + '</button><a class="icon-btn" href="#/settings" aria-label="알림 설정">' + ICON.bell + '</a></span>',
       '<p class="notice">' + topNotice() + '</p>' + demoBar() + (S.offline ? '<p class="warn" style="margin:0 0 10px">인터넷에 연결되지 않았어요. 마지막으로 받은 내용을 보여 드려요.</p>' : '') + '<div class="tabs" role="group" aria-label="시장">' + tabs + '</div>' + hoursLine(pf)) +
-      '<main class="page">' + annBar() + testerBar() + aiBar() + headCard(f) + mctxCard(f && f.mctx, S.tab) + (S.error ? '' : swingCard(f)) + '<div class="row-head"><h1>최근 타점 <span>' + (function () { var n = groupAlerts(items).length; return n === items.length ? items.length + '건' : n + '종목 · ' + items.length + '건'; })() + '</span></h1><span class="small">' + esc(status) + '</span></div>' + noBuyNote(f, pf, mine) + body +
+      '<main class="page">' + annBar() + testerBar() + aiBar() + headCard(f) + mctxCard(f && f.mctx, S.tab) + (S.error ? '' : swingCard(f)) + '<div class="row-head"><h1>최근 타점 <span>' + (function () { var n = groupAlerts(items).length; return n === items.length ? items.length + '건' : n + '종목 · ' + items.length + '건'; })() + '</span></h1><span class="small">' + esc(status) + '</span></div>' + (buyGateCard(f, pf) || noBuyNote(f, pf, mine)) + body +
       (function () { var sm = f && S.tab === 'all' && !S.error ? recapCard(f.recap) + briefCard(f.brief, f.aidig) + invCard(f.inv) + moversCard(f.movers, f.hilo) : ''; return sm ? '<h2 class="grp" style="margin-top:8px">오늘 시장</h2>' + sm : ''; })() +
       '<p class="foot-note">안전 점검은 시장 추세·종목 추세·눌림·변동성·실적 발표·과거 성적 6가지에, 경제 일정·수급·가짜 돌파·레버리지 보호 장치를 더해요. 최근 3일 알림만 보여요.</p></main>' + menu('home');
   }
@@ -3295,7 +3329,7 @@
     var hasG = ['높음', '보통', '낮음'].some(function (k) { return g[k]; });
     var grades = !hasG ? '' : '<h2 style="font-size:15px;color:var(--mut);margin-top:4px">등급별 (알림 전부 따라 샀다면)</h2>' + ['높음', '보통', '낮음'].map(function (k) {
       var x = g[k];
-      return '<div class="grow"><span class="chip g-' + k + '">점검 ' + k + '</span><span>' + (x ? x.n + '번 · 승률 ' + Math.round(x.win / x.n * 100) + '%' : '거래 없음') + '</span><strong class="' + tone(x && x.total) + '">' + (x ? manwon(x.total) : '-') + '</strong></div>';
+      return '<div class="gtrow"><span class="chip g-' + k + '">점검 ' + k + '</span><span>' + (x ? x.n + '번 · 승률 ' + Math.round(x.win / x.n * 100) + '%' : '거래 없음') + '</span><strong class="' + tone(x && x.total) + '">' + (x ? manwon(x.total) : '-') + '</strong></div>';
     }).join('');
     return '<section class="card"><div class="line"><h2>' + MARKET[mk.market] + '</h2><span class="small">' + mk.tickers + '종목 · 기준 ' + mk.cur + '점</span></div>' + bars +
       '<div class="line" style="border-top:1px solid var(--chip);padding-top:10px"><span>기간 검사 · 앞 절반 / 뒤 절반</span><b>' + half + '</b></div>' +
@@ -3308,7 +3342,7 @@
     var rows = keys.length ? keys.map(function (mk) {
       return '<section class="card"><h2>' + MARKET[mk] + '</h2>' + ['높음', '보통', '낮음'].filter(function (g) { return d[mk][g]; }).map(function (g) {
         var x = d[mk][g];
-        return '<div class="grow"><span class="chip g-' + g + '">점검 ' + g + '</span><span>' + x.n + '번 · 이익 ' + x.win + '</span><strong class="' + tone(x.sum) + '">' + manwon(x.sum) + '</strong></div>';
+        return '<div class="gtrow"><span class="chip g-' + g + '">점검 ' + g + '</span><span>' + x.n + '번 · 이익 ' + x.win + '</span><strong class="' + tone(x.sum) + '">' + manwon(x.sum) + '</strong></div>';
       }).join('') + '</section>';
     }).join('') : '<p class="empty">' + (span === 'week' ? '지난 7일 동안 끝난 거래가 없어요.' : '아직 끝난 거래가 없어요. 베타 알림 결과가 쌓이면 여기에 나와요.') + '</p>';
     return '<div class="seg" role="group" aria-label="기간"><button data-act="span" data-v="week" class="' + (span === 'week' ? 'on' : '') + '">지난 7일</button><button data-act="span" data-v="all" class="' + (span === 'all' ? 'on' : '') + '">전체</button></div>' +
@@ -3555,13 +3589,14 @@
       sw('exit', p.exit !== false, '🛑 매도가 · 손절가 도착', '매수가에 도착한 뒤 매도 기준가나 손절가에 닿으면 알려 드려요 · 14일 지나면 정리할 때도') + '</section>' +
       '<a class="link-row" href="#/stats">🎯 도착 알림 성적표 (알림대로 했다면 몇 %였는지) →</a>' +
       (function () {
-        var kinds = [p.sell, p.brief, mk.indexOf('kr') >= 0 ? p.recap : null, p.wallst, p.hilo !== false, mk.indexOf('kr') >= 0 || mk.indexOf('us') >= 0 ? p.swing !== false : null].filter(function (v) { return v !== null; }), onN = kinds.filter(Boolean).length;
-        return '<details class="card acc kinds"' + (S.kindsOpen ? ' open' : '') + '><summary data-kinds="1"><span><b>받을 알림 종류</b><small class="small">' + kinds.length + '가지 중 ' + onN + '가지 켬 · 매도 · 브리핑 · 요약 · 월가 픽 · 신고가 · 스윙</small></span><span class="chev" aria-hidden="true"></span></summary><div class="accb list inner">' +
+        var kinds = [p.sell, p.brief, mk.indexOf('kr') >= 0 ? p.recap : null, p.wallst, p.hilo !== false, mk.indexOf('kr') >= 0 || mk.indexOf('us') >= 0 ? p.swing !== false : null, p.gate !== false].filter(function (v) { return v !== null; }), onN = kinds.filter(Boolean).length;
+        return '<details class="card acc kinds"' + (S.kindsOpen ? ' open' : '') + '><summary data-kinds="1"><span><b>받을 알림 종류</b><small class="small">' + kinds.length + '가지 중 ' + onN + '가지 켬 · 매도 · 브리핑 · 요약 · 월가 픽 · 신고가 · 스윙 · 쉼 안내</small></span><span class="chev" aria-hidden="true"></span></summary><div class="accb list inner">' +
           sw('sell', p.sell, '매도 알림', '최근 7일 안에 매수 알림이 나간 종목이나 보유 중인 종목만 받아요 · 3일 뒤 실제로 내린 건 절반쯤이에요') +
       (p.sell ? sw('sellAll', p.sellAll, '모든 종목 매도 알림', '다른 종목도 갖고 있다면 켜 주세요 · 알림이 많아져요') : '') +
       sw('brief', p.brief, '아침 브리핑', '매일 아침 8시쯤 밤사이 시장 요약 (일요일 쉼)') +
       (mk.indexOf('kr') >= 0 ? sw('recap', p.recap, '점심 · 마감 요약', '국장 여는 날 12:30쯤, 15:40쯤 한 줄 요약 (마감 때는 AI 요약 3줄도)') : '') + sw('wallst', p.wallst, '월가 픽 새 공시', '미국 큰 기관의 새 보유 공시(13F)가 올라오면 알려 드려요') + sw('hilo', p.hilo !== false, '1년 신고가 · 신저가', '주요 종목이 1년 중 가장 높거나 낮은 가격을 찍으면 시장별로 한 번에 알려 드려요') +
-          (mk.indexOf('kr') >= 0 || mk.indexOf('us') >= 0 ? sw('swing', p.swing !== false, '🌊 스윙 타점', '장 마감 뒤 며칠~몇 주 들고 갈 후보 · 손절가 도착 · 40일 정리를 알려 드려요') : '') + '</div></details>';
+          (mk.indexOf('kr') >= 0 || mk.indexOf('us') >= 0 ? sw('swing', p.swing !== false, '🌊 스윙 타점', '장 마감 뒤 며칠~몇 주 들고 갈 후보 · 손절가 도착 · 40일 정리를 알려 드려요') : '') +
+          sw('gate', p.gate !== false, '⏸ 매수 쉼 · 다시 켜짐 안내', '하락장 보호 등으로 그 시장 매수 타점을 쉬거나 다시 켤 때 한 번 알려 드려요 · 같은 시장은 3일에 한 번까지') + '</div></details>';
       })() +
       testerCard() + shareAppCard() +
       accountCard() +
@@ -4062,6 +4097,7 @@
     tsw: function (el) { S.tsW = el.dataset.v === 'm' ? 'm' : 'w'; render(); },
     headall: function () { S.headAll = !S.headAll; render(); },
     brief: function () { var p = prefs(); p.brief = !p.brief; savePrefs(p); toast(p.brief ? '아침 브리핑을 받아요' : '아침 브리핑을 껐어요'); },
+    gate: function () { var p = prefs(); p.gate = p.gate === false; savePrefs(p); toast(p.gate ? '매수 쉼 · 다시 켜짐을 알려 드려요' : '매수 쉼 안내를 껐어요'); },
     swing: function () { var p = prefs(); p.swing = p.swing === false; savePrefs(p); toast(p.swing ? '스윙 타점을 알려 드려요' : '스윙 타점 알림을 껐어요'); render(); },
     hilo: function () { var p = prefs(); p.hilo = p.hilo === false; savePrefs(p); toast(p.hilo ? '1년 신고가 · 신저가를 알려 드려요' : '1년 신고가 · 신저가 알림을 껐어요'); },
     wallst: function () { var p = prefs(); p.wallst = !p.wallst; savePrefs(p); toast(p.wallst ? '월가 픽 새 공시를 알려 드려요' : '월가 픽 알림을 껐어요'); },
@@ -4225,7 +4261,7 @@
   $app.addEventListener('toggle', function (e) {
     var c = e.target.classList; if (!c) return;
     if (c.contains('brk')) S.brkOpen = e.target.open; else if (c.contains('bulk')) S.bulkOpen = e.target.open; else if (c.contains('kinds')) S.kindsOpen = e.target.open;
-    else if (c.contains('mctx')) S.mctxOpen = e.target.open; else if (c.contains('indsum')) S.glanceOpen = e.target.open;
+    else if (c.contains('mctx')) S.mctxOpen = e.target.open; else if (c.contains('indsum')) S.glanceOpen = e.target.open; else if (c.contains('gatecard')) S.gateOpen = e.target.open;
     else if (c.contains('tslist')) S.tsOpen = e.target.open; else if (c.contains('hinvd')) S.hivOpen = e.target.open; else if (c.contains('ivmore')) S.ivOpen = e.target.open;
   }, true);
   $app.addEventListener('pointermove', chartScrub);
