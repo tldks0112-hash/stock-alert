@@ -501,7 +501,9 @@
     if (xf) parts.push('<h3 class="sub-h">투자자별 수급 <small>네이버 증권 · ' + (xf.d ? mmdd(xf.d) + '까지' : '어제까지') + ' · 억 원</small></h3>' + flowRows(xf));
     if (x.lev) parts.push('<h3 class="sub-h">레버리지 ETF 위험</h3>' + levRows(x.lev));
     var T = S.feed && S.feed.sig && S.feed.sig.tk && a.yt ? S.feed.sig.tk[a.yt] : null;
-    if (T && T.n) parts.push('<h3 class="sub-h">이 종목 지난 신호 실제 성적</h3>' + xRow('신호', T.n + '번', T.done < T.n ? (T.n - T.done) + '번은 아직 진행 중' : '') +
+    if (T && T.n && T.real && S.feed.sig.v === 2) { var Rr = T.real; parts.push('<h3 class="sub-h">이 종목 지난 신호 · 알림대로 샀다면</h3>' + xRow('신호', Rr.sig + '번', '매수 기준가에 닿아 산 것 ' + (Rr.filled || 0) + '번' + (Rr.open ? ' · 들고 있는 중 ' + Rr.open + '번' : '')) +
+      (Rr.done ? xRow('끝난 ' + Rr.done + '번', '이긴 비율 ' + Rr.win + '% · 평균 <span class="' + tone(Rr.avg) + '">' + pct(Rr.avg) + '</span>', '비용 뺀 값' + (Rr.idx != null ? ' · 같은 기간 지수 ' + pct(Rr.idx) : '')) : '') + '<a class="link-row" href="#/stats">전체 신호 성적 보기 →</a>'); }
+    else if (T && T.n) parts.push('<h3 class="sub-h">이 종목 지난 신호 실제 성적</h3>' + xRow('신호', T.n + '번', T.done < T.n ? (T.n - T.done) + '번은 아직 진행 중' : '') +
       (T.done ? xRow('목표가 먼저 · 손절가 먼저', '<span class="red">' + T.tgt + '%</span> · <span class="blue">' + T.stp + '%</span>', '20거래일 안') : '') +
       (T.r5 != null ? xRow('5일 뒤 평균', '<span class="' + tone(T.r5) + '">' + pct(T.r5) + '</span>', '') : '') + '<a class="link-row" href="#/stats">전체 신호 성적 보기 →</a>');
     if (!parts.length) return '';
@@ -992,11 +994,20 @@
     var bt = sd.bt;
     if (bt && mks.length) {
       body += '<h2 class="grp">10년 연구 결과 ' + tipBtn('swingbt') + '</h2><section class="card swbox">' + mks.map(function (mk) {
-        var bh = bt.bh && bt.bh[mk];
+        var bh = bt.bh && bt.bh[mk], bu = bt.bhu && bt.bhu[mk];
         return '<h3 class="sub-h">' + MARKET[mk] + '</h3><div class="swbt"><div class="th"><span>방식</span><span>1년 평균</span><span>가장 크게 잃은 구간</span></div>' +
           (bt[mk] || []).map(function (x) { return '<div><span><b>' + SW_STRAT[x.strat] + '</b><small>' + SW_DESC[x.strat] + ' · ' + x.n + '번 · 이긴 비율 ' + Math.round(x.win) + '% · 평균 ' + pct(x.avg) + '</small></span><b class="red">+' + x.cagr + '%</b><b class="blue">-' + x.mdd + '%</b></div>'; }).join('') +
+          (bu ? '<div class="bh"><span>같은 ' + (bu.n || '') + '종목 똑같이 나눠 들고 있기<small>지금 대형주로 과거를 본 비교 기준</small></span><b>' + (bu.cagr >= 0 ? '+' : '') + bu.cagr + '%</b><b>-' + bu.mdd + '%</b></div>' : '') +
           (bh ? '<div class="bh"><span>' + esc(bh.name) + ' 그냥 들고 있기</span><b>+' + bh.cagr + '%</b><b>-' + bh.mdd + '%</b></div>' : '') + '</div>';
-      }).join('') + '<p class="small">2017~2026년 대형주로 계산했어요 (수수료 포함 · 한 번에 최대 10종목). 앞 6년과 뒤 4년 모두 이익이었던 방식만 골랐어요. 코인은 안정적인 방식을 못 찾아 쉬고 있어요. 과거 결과는 앞으로를 보장하지 않아요.</p></section>';
+      }).join('') + '<p class="small">2017~2026년 <b>지금의 대형주</b>로 계산했어요 (수수료 포함 · 한 번에 최대 10종목). 지금 살아남아 커진 종목으로 과거를 보면 결과가 좋게 나와요(생존 편향). 그래서 지수보다 <b>같은 종목을 그냥 나눠 들고 있기</b>와 비교하는 게 더 정확해요' + (function () {
+          var said = mks.map(function (m) {
+            var u = bt.bhu && bt.bhu[m], xs = bt[m] || [];
+            if (!u || !xs.length) return '';
+            var c = Math.max.apply(null, xs.map(function (x) { return x.cagr; })), d = Math.min.apply(null, xs.map(function (x) { return x.mdd; }));
+            return MARKET[m] + ' 스윙은 이 기준보다 1년 평균이 ' + (c >= u.cagr ? '높았고' : '낮았고') + ', 가장 크게 잃은 구간은 ' + (d <= u.mdd ? '더 작았어요' : '더 컸어요');
+          }).filter(Boolean);
+          return said.length ? '. ' + said.join(' · ') : ' (다음 주간 연구부터 같이 보여 드려요)';
+        })() + '. 앞 6년과 뒤 4년 모두 이익이었던 방식만 골랐어요. 코인은 안정적인 방식을 못 찾아 쉬고 있어요. 과거 결과는 앞으로를 보장하지 않아요.</p></section>';
     }
     body += '<section class="list">' + sw('swing', p.swing !== false, '🌊 스윙 타점 푸시', p.push ? '후보가 생기거나 손절가·40일 정리 때 알려 드려요' : '설정에서 푸시 알림을 먼저 켜 주세요') + '</section>';
     return head + '<main class="page">' + intro + body + '</main>' + menu('home');
@@ -2845,7 +2856,7 @@
   var TIPS = {
     grade: '안전 점검: 시장 흐름·종목 추세·눌림·변동성·실적 발표·과거 성적 6가지 중 몇 개를 통과했는지예요. 높음일수록 조건이 좋았다는 뜻이고, 수익을 보장하지 않아요.',
     score: '신호 강도: 지표 10가지 중 지금 맞는 비율이에요. 70%면 10가지 중 7가지가 맞은 거예요.',
-    swingbt: '1년 평균은 10년 동안 한 해 평균 몇 % 늘었는지(복리), 가장 크게 잃은 구간은 가장 높았던 때에서 가장 많이 줄어든 폭이에요. 둘 다 실제로 정리한 거래만으로 계산했어요.',
+    swingbt: '1년 평균은 10년 동안 한 해 평균 몇 % 늘었는지(복리), 가장 크게 잃은 구간은 가장 높았던 때에서 가장 많이 줄어든 폭이에요. 둘 다 실제로 정리한 거래만으로 계산했어요. \'같은 종목 똑같이 나눠 들고 있기\'는 연구한 종목을 처음부터 같은 비중으로 사서 그냥 들고 있었다면이에요. 지금 대형주로 과거를 보면 이것만으로도 좋게 나와서, 스윙이 정말 나은지는 이 줄과 비교해 보세요.',
     hilo: '1년 신고가·신저가: 지난 1년(약 250거래일) 중 가장 높거나 낮은 가격을 오늘 찍은 종목이에요.',
     f13: '13F: 미국 큰 기관이 분기 말 보유 주식을 45일 안에 SEC에 내는 공시예요. 최대 4달 늦은 정보예요.',
     ext: '시간외(프리·애프터마켓): 정규장 밖 거래라 거래가 적고 가격이 크게 튈 수 있어요. 지정가로 주문하세요.',
@@ -3502,6 +3513,23 @@
       PROTECT.map(function (x) { return sw('pr-' + x[0], protectOn(p, x[0]), x[1], x[2]); }).join('') +
       '</div><p class="small" style="margin:0">켜 두면 걸린 매수 알림은 목록과 푸시에서 빠져요. 숨긴 알림은 홈의 <b>숨긴 타점 보기</b>에서 볼 수 있어요. 과거 백테스트에는 아직 반영되지 않은 장치예요.</p></section>';
   }
+  // ---------- 알림대로 샀다면 (2026-12-29): 매수 기준가에 닿은 신호만 · 비용 뺀 값 · 같은 기간 지수와 나란히 ----------
+  var IDX_NM = { kr: 'KODEX 200', us: 'SPY', crypto: '비트코인' };
+  function realAgg(R, mk) {
+    if (!R || !R.sig) return '<p class="small" style="margin:0">아직 추적한 매수 신호가 없어요.</p>';
+    var ix = R.idx, diff = R.avg != null && ix != null ? R.avg - ix : null;
+    return '<div class="big3"><div><span>이긴 비율</span><strong>' + (R.win == null ? '-' : R.win + '%') + '</strong><em>끝난 ' + (R.done || 0) + '번 중</em></div>' +
+      '<div><span>한 번 평균</span><strong class="' + tone(R.avg) + '">' + (R.avg == null ? '-' : pct(R.avg)) + '</strong><em>비용 뺀 값</em></div>' +
+      '<div><span>같은 기간 ' + esc(mk ? IDX_NM[mk] : '지수') + '</span><strong class="' + tone(ix) + '">' + (ix == null ? '-' : pct(ix)) + '</strong><em>' + (diff == null ? '같은 날 사고팔았다면' : diff >= 0 ? '신호가 ' + Math.abs(diff).toFixed(1) + '%p 나음' : '지수가 ' + Math.abs(diff).toFixed(1) + '%p 나음') + '</em></div></div>' +
+      '<p class="small rfun">신호 ' + R.sig + '번 → 매수 기준가에 닿아 산 것 <b>' + (R.filled || 0) + '번</b> · 안 닿음 ' + (R.unfilled || 0) + '번' + (R.pending ? ' · 기다리는 중 ' + R.pending + '번' : '') +
+      (R.open ? ' · 들고 있는 중 ' + R.open + '번' + (R.open_avg != null ? ' (지금 ' + pct(R.open_avg) + ')' : '') : '') + '</p>' +
+      (R.done ? '<div class="tschips"><span class="tschip ok">🎯 목표가 <b>' + (R.tgt || 0) + '</b></span><span class="tschip bad">🛑 손절 <b>' + (R.stp || 0) + '</b></span><span class="tschip">⏰ 20거래일 <b>' + (R.time || 0) + '</b></span></div>' : '');
+  }
+  function oldAgg(G) {                     // 예전 숫자 (알림 때 가격 · 체결 여부 · 비용을 안 따짐) — 접어서 참고로만
+    if (!G || !G.n) return '';
+    return '<details class="oldsig"><summary>예전 방식 숫자 보기 <small class="small">알림 때 가격 기준 · 참고용</small></summary>' + sigAgg(G) +
+      '<p class="small" style="margin:6px 0 0;line-height:1.55">알림 때 가격에서 바로 샀다고 보고, 매수 기준가에 안 닿은 신호도 세고, 비용도 안 빼서 실제보다 좋게 나와요.</p></details>';
+  }
   function sigAgg(G) {
     if (!G || !G.n) return '<p class="small" style="margin:0">아직 추적한 매수 신호가 없어요.</p>';
     var H = [1, 3, 5, 20];
@@ -3591,23 +3619,33 @@
     var tks = Object.keys(G.tk || {}).map(function (k) { return [k, G.tk[k]]; }).filter(function (x) { return x[1].done; })
       .sort(function (x, y) { return y[1].n - x[1].n; }).slice(0, 20);
     var rec = (G.recent || []).filter(function (x) { return all || x.rec; }).slice(0, 15);
-    var hit = function (x) { return x.cancel ? '<i class="xt bad">취소</i>' : x.hit === 'target' ? '<i class="xt ok">목표가 ' + x.days + '일</i>' : x.hit === 'stop' ? '<i class="xt bad">손절 ' + x.days + '일</i>' : '<i class="xt">진행 중</i>'; };
+    var v2 = G.v === 2;
+    var hit = function (x) {
+      var r = x.real;
+      if (v2 && r) return r.state === 'unfilled' ? '<i class="xt">안 닿음</i>' : r.state === 'pending' ? '<i class="xt">기다리는 중</i>' : r.state === 'skip' ? '<i class="xt">안 삼</i>' :
+        r.state === 'open' ? '<i class="xt">들고 있음</i>' : r.why === 'target' ? '<i class="xt ok">목표가 ' + r.days + '일</i>' : r.why === 'stop' ? '<i class="xt bad">손절 ' + r.days + '일</i>' : '<i class="xt">20일 정리</i>';
+      return x.cancel ? '<i class="xt bad">취소</i>' : x.hit === 'target' ? '<i class="xt ok">목표가 ' + x.days + '일</i>' : x.hit === 'stop' ? '<i class="xt bad">손절 ' + x.days + '일</i>' : '<i class="xt">진행 중</i>';
+    };
+    var rnum = function (x) { var r = x.real; if (v2 && r && r.net != null) return '<b class="' + tone(r.net) + '">' + pct(r.net) + '</b>'; if (v2 && r) return '<b>-</b>';
+      return '<b class="' + tone(x.r5 != null ? x.r5 : x.r1) + '">' + (x.r5 != null ? '5일 ' + pct(x.r5) : x.r1 != null ? '1일 ' + pct(x.r1) : '-') + '</b>'; };
+    var card = function (g, mk) { return v2 && g && g.real ? realAgg(g.real, mk) + oldAgg(g) : sigAgg(g); };
     return head + '<main class="page">' + touchScore() +
-      '<h2 class="grp">매수 알림 때 가격 기준</h2>' +
-      '<p class="notice" style="margin:0">앱이 보낸 매수 신호를 실제로 따라가 봤어요. 알림 때 가격 기준, 수수료·세금 빼기 전이에요.</p>' +
+      (v2 ? '<h2 class="grp">알림대로 샀다면</h2><p class="notice" style="margin:0">앱이 보낸 매수 신호를 1시간봉으로 따라가 봤어요. <b>매수 기준가에 실제로 닿은 신호만</b> 산 것으로 치고, 손절가·목표가·20거래일 중 먼저 온 것으로 팔았어요. 수수료·세금 ' + (G.fee || 0.2) + '% 뺀 값이고, 같은 날 대표 지수를 사고팔았을 때와 나란히 보여 드려요.</p>'
+        : '<h2 class="grp">매수 알림 때 가격 기준</h2><p class="notice" style="margin:0">앱이 보낸 매수 신호를 실제로 따라가 봤어요. 알림 때 가격 기준, 수수료·세금 빼기 전이에요. 매수 기준가에 안 닿은 신호도 세서 실제보다 좋게 나와요.</p>') +
       (G.rec ? '<div class="seg" role="group" aria-label="범위"><button data-act="sigall" data-v="0" class="' + (!all ? 'on' : '') + '" aria-pressed="' + !all + '">기본 조건 통과</button><button data-act="sigall" data-v="1" class="' + (all ? 'on' : '') + '" aria-pressed="' + all + '">모든 후보 (5점 이상)</button></div>' : '') +
-      '<section class="card"><div class="line"><h2>전체</h2><span class="small">' + (src.all ? src.all.n : 0) + '번 · ' + (G.from ? kstDay(G.from).slice(5).replace('-', '/') + '부터' : '') + '</span></div>' + sigAgg(src.all) + '</section>' +
+      '<section class="card"><div class="line"><h2>전체</h2><span class="small">' + (src.all ? src.all.n : 0) + '번 · ' + (G.from ? kstDay(G.from).slice(5).replace('-', '/') + '부터' : '') + '</span></div>' + card(src.all) + '</section>' +
       ['kr', 'us', 'crypto'].filter(function (mk) { return src.mk && src.mk[mk] && src.mk[mk].n; }).map(function (mk) {
-        return '<section class="card"><div class="line"><h2>' + MARKET[mk] + '</h2><span class="small">' + src.mk[mk].n + '번</span></div>' + sigAgg(src.mk[mk]) + '</section>';
+        return '<section class="card"><div class="line"><h2>' + MARKET[mk] + '</h2><span class="small">' + src.mk[mk].n + '번</span></div>' + card(src.mk[mk], mk) + '</section>';
       }).join('') +
-      (tks.length ? '<section class="card"><h2>종목별 실제 승률 <small class="small">결과가 나온 종목 · 모든 후보 기준</small></h2>' + tks.map(function (x) {
-        var t = x[1];
+      (tks.length ? '<section class="card"><h2>종목별 실제 승률 <small class="small">' + (v2 ? '산 것만 · 비용 뺀 값 · 모든 후보 기준' : '결과가 나온 종목 · 모든 후보 기준') + '</small></h2>' + tks.map(function (x) {
+        var t = x[1], r = t.real;
+        if (v2 && r) return '<div class="irow"><span>' + esc(t.name || x[0]) + '</span><b>' + (r.win == null ? '-' : r.win + '%') + '</b><em>신호 ' + r.sig + '번 · 산 ' + (r.filled || 0) + '번 · 평균 ' + (r.avg == null ? '-' : pct(r.avg)) + '</em></div>';
         return '<div class="irow"><span>' + esc(t.name || x[0]) + '</span><b>' + (t.win == null ? '-' : t.win + '%') + '</b><em>' + t.n + '번 · 5일 평균 ' + (t.r5 == null ? '-' : pct(t.r5)) + '</em></div>';
       }).join('') + '</section>' : '') +
       (rec.length ? '<section class="card"><h2>최근 신호 결과</h2>' + rec.map(function (x) {
-        return '<div class="irow"><span>' + esc(x.name || x.yt) + ' <small class="small">' + esc(wd(x.at)) + '</small></span><b class="' + tone(x.r5 != null ? x.r5 : x.r1) + '">' + (x.r5 != null ? '5일 ' + pct(x.r5) : x.r1 != null ? '1일 ' + pct(x.r1) : '-') + '</b>' + hit(x) + '</div>';
+        return '<div class="irow"><span>' + esc(x.name || x.yt) + ' <small class="small">' + esc(wd(x.at)) + '</small></span>' + rnum(x) + hit(x) + '</div>';
       }).join('') + '</section>' : '') +
-      '<p class="foot-note">승률: 20거래일 안에 목표가(1차 매도)에 먼저 닿으면 이김, 손절가에 먼저 닿으면 짐(같은 날 둘 다면 짐), 둘 다 안 닿았으면 20거래일 뒤 수익이면 이김. 매일 아침 한 번 새로 계산해요. 표본이 적을 땐 숫자가 크게 흔들려요. 과거 성적은 미래 수익을 보장하지 않아요.</p></main>' + menu('home');
+      '<p class="foot-note">' + (v2 ? '알림대로 샀다면: 알림 뒤 1시간봉 16개(주식은 약 2거래일, 코인은 16시간) 안에 매수 기준가에 닿으면 그 가격(더 낮게 열리면 시가)에 샀다고 보고, 손절가 · 목표가(산 가격보다 높을 때만) · 20거래일 중 먼저 온 것으로 팔았어요. 같은 시간에 둘 다 닿으면 손절로 쳐요. 비용 뺀 수익이 0보다 크면 이김. ' : '승률: 20거래일 안에 목표가(1차 매도)에 먼저 닿으면 이김, 손절가에 먼저 닿으면 짐(같은 날 둘 다면 짐), 둘 다 안 닿았으면 20거래일 뒤 수익이면 이김. ') + '매일 아침 한 번 새로 계산해요. 표본이 적을 땐 숫자가 크게 흔들려요. 과거 성적은 미래 수익을 보장하지 않아요.</p></main>' + menu('home');
   }
   function pageInd() {
     var p = prefs();

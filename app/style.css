@@ -1336,3 +1336,9 @@ a.swcard { display: flex; flex-direction: column; gap: 6px; color: inherit; text
 .trcard .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .trcard .chip { border: 1px solid var(--line); background: var(--card); color: var(--sub); padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .trcard .chip.on { background: var(--ink); color: var(--bg); border-color: transparent; }
+/* 알림대로 샀다면 (매수 신호 실제 성적) */
+.rfun { margin: 8px 0 6px; line-height: 1.55; }
+details.oldsig { margin-top: 10px; border-top: 1px solid var(--chip); padding-top: 8px; }
+details.oldsig > summary { cursor: pointer; font-size: 14px; color: var(--sub); list-style: none; }
+details.oldsig > summary::-webkit-details-marker { display: none; }
+details.oldsig[open] > summary { margin-bottom: 8px; }
