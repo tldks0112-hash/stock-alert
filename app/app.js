@@ -2628,6 +2628,48 @@
     var fast = f && f.at ? '<div class="line"><span>빠른 확인</span><b>' + esc(since(f.at)) + ' · ' + (f.rounds || 0) + '번 확인 · 바로 보냄 ' + (f.sent || 0) + '건</b></div>' : '';
     return '<div class="line"><span>텔레그램</span><b class="' + (d.linked ? 'tg-ok' : '') + '">' + esc(st) + '</b></div>' + fast + how + '<div style="margin-top:8px">' + btn + '</div>';
   }
+  // ---------- 토스증권 자동 매매 (2026-12-29 · 시안님 계좌만 · 텔레그램 '사기' 단추를 눌러야 주문) ----------
+  function loadTrade(args) {
+    var k = devKey(); if (!LIVE || !k) return;
+    S.dtr = Object.assign({}, S.dtr || {}, { loading: true });
+    rpc('app_dev_trade', Object.assign({ p_key: k }, args || {})).then(function (d) {
+      S.dtr = { at: Date.now(), d: d || {} };
+      if (args && args.p_on !== undefined) toast(args.p_on ? '자동 매매를 켰어요 · 제안은 텔레그램으로 와요' : '자동 매매를 껐어요');
+      if (args && args.p_amt) toast('1회 금액을 ' + (args.p_amt / 10000) + '만원으로 바꿨어요');
+    }).catch(function () { S.dtr = { at: Date.now(), err: true }; if (args) toast('바꾸지 못했어요'); })
+      .then(function () { if (/dev/.test(location.hash)) render(); });
+  }
+  var TR_ACT = { order: '주문', filled: '체결', protect: '조건주문', 'sell-order': '매도 주문', sold: '팔림', 'closed-by-broker': '조건주문 실행',
+    canceled: '주문 취소', 'sold-already': '이미 팔림', buy: '매수 실패', sell: '매도 실패', on: '켬', off: '끔' };
+  function autoTradeCard() {
+    var T = S.dtr || {}, d = T.d || {}, c = d.cfg || {}, on = !!c.on;
+    if (!T.at && !T.loading) setTimeout(function () { loadTrade(); }, 0);
+    var st = T.loading && !T.at ? '확인하는 중…' : T.err ? '상태를 못 불러왔어요' : on ? '켜짐 · 1회 ' + ((c.amt || 100000) / 10000) + '만원 · 오늘 ' + (d.today || 0) + '/' + (c.max_day || 3) + '번' : '꺼짐';
+    var amts = [100000, 300000, 500000, 1000000].map(function (a) {
+      return '<button class="chip' + ((c.amt || 100000) === a ? ' on' : '') + '" data-act="tramt" data-v="' + a + '" aria-pressed="' + ((c.amt || 100000) === a) + '">' + (a / 10000) + '만원</button>';
+    }).join('');
+    var sw2 = S.trConfirm ? '<p class="small warn-t" style="margin:8px 0 6px">켜면 텔레그램 단추로 <b>진짜 주문</b>이 나가요. 토스증권 API에는 시험용 계좌가 없어요.</p><div class="two"><button class="btn" data-act="tron">켜기</button><button class="btn ghost" data-act="trcancel">취소</button></div>' :
+      on ? '<button class="btn ghost" data-act="troff">자동 매매 끄기</button>' : '<button class="btn" data-act="trask">자동 매매 켜기</button>';
+    var pos = (d.pos || []).map(function (p) {
+      var mk = p.mk === 'us' ? 'us' : 'kr';
+      return '<div class="line"><span>' + esc(p.name || '-') + ' <small class="small">' + ({ ordered: '주문 중', open: '보유', selling: '매도 중' }[p.status] || '') + (p.qty ? ' · ' + p.qty + '주' : '') + '</small></span><span class="small">' +
+        (p.stop ? '손절 ' + money(mk, +p.stop) : '') + (p.tgt ? ' · 목표 ' + money(mk, +p.tgt) : '') + (p.cond ? ' 🛡' : p.cond_fail ? ' ⚠ 조건주문 없음' : '') + '</span></div>';
+    }).join('');
+    var logs = (d.log || []).slice(0, 8).map(function (l) {
+      var mk = l.mk === 'us' ? 'us' : 'kr';
+      return '<div class="line"><span>' + esc(l.name || '설정') + ' <small class="small">' + esc(TR_ACT[l.act] || l.act || '') + (l.qty ? ' · ' + l.qty + '주' : '') + (l.px ? ' · ' + money(mk, +l.px) : '') + '</small></span><span class="small' + (l.ok === false ? ' warn-t' : '') + '">' +
+        (l.ok === false ? esc((l.why || '실패').slice(0, 40)) : since(l.at)) + '</span></div>';
+    }).join('');
+    return '<section class="card trcard"><h2>🤖 토스증권 자동 매매 <small class="small">시안님 계좌만</small></h2>' +
+      '<p class="small" style="margin:0 0 8px;line-height:1.6">국장 5분 타점(검증된 조건 + 점검 <b>높음</b>)과 스윙 후보가 나오면 텔레그램으로 <b>[✅ 사기]</b> 단추가 와요. 눌러야만 주문하고, 사면 바로 토스증권에 <b>손절·목표 조건주문</b>을 걸어요. 하루 최대 3번 · 자동 보유 최대 5종목 · 1주 단위.</p>' +
+      '<div class="line"><span>상태</span><b class="' + (on ? 'tg-ok' : '') + '">' + esc(st) + '</b></div>' +
+      (d.tg === false ? '<p class="small warn-t" style="margin:4px 0">텔레그램이 연결돼야 단추를 받을 수 있어요.</p>' : '') +
+      '<h3 class="sub-h">1회 금액</h3><div class="chips">' + amts + '</div>' +
+      '<div style="margin:10px 0 4px">' + sw2 + '</div>' +
+      (pos ? '<h3 class="sub-h">자동으로 산 종목</h3>' + pos : '') +
+      (logs ? '<h3 class="sub-h">최근 기록</h3><div class="ilist">' + logs + '</div>' : '') +
+      '<p class="small" style="margin:8px 0 0;line-height:1.55">텔레그램에 <b>자동매매 끄기</b> · <b>자동매매 켜기</b>라고 보내도 돼요. 꺼도 이미 걸어 둔 조건주문은 토스증권에 그대로 있어요. 미장은 달러 예수금이 있어야 사져요. 참고용 도구이고 수익을 보장하지 않아요.</p></section>';
+  }
   function kakaoOwnerCard() {
     var K2 = S.kown || {}, d = K2.d || {}, x = session();
     if (!K2.at && !K2.loading) setTimeout(function () { loadKakaoOwner(); }, 0);
@@ -2688,7 +2730,7 @@
           '<div><span>보유·관심 종목</span><b>' + (H.tickers || 0) + '</b><em>7일 새 +' + (H.new7 || 0) + '</em></div>' +
           '<div><span>엔진</span><b>' + (D.beat ? since(D.beat) : '-') + '</b><em>마지막 실행</em></div>' +
           '<div><span>로그인 계정</span><b>' + ((D.data && D.data.accounts) || 0) + '</b><em>7일 저장 ' + ((D.data && D.data.accounts7) || 0) + '</em></div></div></section>' +
-        kakaoOwnerCard() + devAccounts() + devEngine(D) + devFeedback() + devAI() + recordSection() +
+        kakaoOwnerCard() + autoTradeCard() + devAccounts() + devEngine(D) + devFeedback() + devAI() + recordSection() +
         '<section class="card"><h2>많이 넣은 종목 <small class="small">최근 30일 · 숫자는 요청 횟수</small></h2>' + topRows + '</section>' +
         '<section class="card"><h2>새로 들어온 종목</h2><div class="ilist">' + (recent || '<p class="small" style="margin:0">아직 없어요</p>') + '</div></section>' +
         '<section class="card"><h2>시장별 종목 수</h2>' + kv(H.by_market, function (x) { return MK[x] || x; }) + '</section>' +
@@ -4103,6 +4145,11 @@
     wallst: function () { var p = prefs(); p.wallst = !p.wallst; savePrefs(p); toast(p.wallst ? '월가 픽 새 공시를 알려 드려요' : '월가 픽 알림을 껐어요'); },
     kownon: function () { loadKakaoOwner(true); },
     tgrelink: function () { loadTg(true); },
+    trask: function () { S.trConfirm = true; render(); },
+    trcancel: function () { S.trConfirm = false; render(); },
+    tron: function () { S.trConfirm = false; loadTrade({ p_on: true }); },
+    troff: function () { loadTrade({ p_on: false }); },
+    tramt: function (el) { var v = +el.getAttribute('data-v'); if (v) loadTrade({ p_amt: v }); },
     ctf: function (t) { S.ctf = S.ctf || {}; S.ctf[t.dataset.id] = t.dataset.v; render(); },
     kownoff: function () { loadKakaoOwner(false); },
     recap: function () { var p = prefs(); p.recap = !p.recap; savePrefs(p); toast(p.recap ? '점심 · 마감 요약을 받아요' : '점심 · 마감 요약을 껐어요'); },

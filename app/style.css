@@ -1332,3 +1332,7 @@ a.swcard { display: flex; flex-direction: column; gap: 6px; color: inherit; text
 .gatecard .gtrow > b { font-size: 14px; color: var(--ink); }
 .gatecard .gtrow > span { font-size: 13px; color: var(--sub); line-height: 1.5; }
 .gatecard .gnote { margin: 8px 0 0; line-height: 1.55; }
+/* 토스증권 자동 매매 (개발자 화면) */
+.trcard .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.trcard .chip { border: 1px solid var(--line); background: var(--card); color: var(--sub); padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.trcard .chip.on { background: var(--ink); color: var(--bg); border-color: transparent; }
