@@ -7,7 +7,10 @@
 #      5분 타점은 알림의 매수 기준가로 지정가(당일 유효), 스윙은 장 시작 3분 뒤 시장가.
 #   3) 체결되면 바로 토스증권에 조건주문을 걸어요: 5분 타점은 손절·목표 OCO, 스윙은 손절 하나(손절가가 3% 넘게
 #      오르면 새로 걸어요). 서버가 멈춰도 증권사가 지켜요.
-#      이미 직접 갖고 있는 종목은 자동으로 사지 않고, 팔 때도 이 도구로 산 수량까지만 팔아요.
+#   ★ 직접 산 종목은 사지도 팔지도 않아요
+#      - 계좌나 앱 '보유'에 있거나 직접 넣은 매수 주문이 있는 종목은 제안도 주문도 안 해요.
+#      - 자동으로 산 뒤 같은 종목을 직접 사거나 파시면(계좌 수량이 자동으로 산 수량과 다르면) 그때부터 손을 떼요:
+#        걸어 둔 조건주문을 취소하고, 더는 팔지 않고, 텔레그램으로 알려 드려요.
 #   4) 손절가를 지났는데 아직 들고 있거나, 스윙 40거래일이 지나거나, 조건주문이 끝나면 [팔기] 단추를 보내요.
 #
 # 안전장치
@@ -43,6 +46,7 @@ FILL_CHECK = timedelta(minutes=20)               # 지정가가 아직 안 닿�
 RESEND = timedelta(minutes=8)                    # 결과를 모르는 주문을 같은 번호로 다시 물어볼 수 있는 시간 (토스 기준 10분)
 SWING_LATE = timedelta(minutes=30)               # 스윙은 장 시작 뒤 이 시간 안에만 사요
 LOSS_N, LOSS_PCT = 2, 0.10                       # 하루 손실 한도: 손실 2번 또는 1회 금액의 10% → 그날은 새로 안 사요
+HOLD_CHECK = timedelta(hours=2)                  # 직접 사고파신 것이 섞였는지 장중에 확인하는 간격 (팔기 전에는 항상)
 CALL_RESERVE = 60                                # 이번 달 남은 중계 호출이 이보다 적으면 새로 안 사요 (손절 · 매도용으로 남김)
 FX = 1400.0                                      # 손실 한도 계산용 원/달러 (대략)
 MK_KO = {"kr": "국장", "us": "미장"}
@@ -227,7 +231,7 @@ def why_ko(e):
                 return v
         if "insufficient" in e.code or "buying-power" in e.code:
             return "주문 가능 금액(예수금)이 모자라요"
-        if e.code in ("daily-loss", "below-stop", "gap-up", "already-held", "holdings", "no-position"):
+        if e.code in ("daily-loss", "below-stop", "gap-up", "already-held", "own-order", "holdings", "no-position"):
             return e.msg
         return f"토스증권 응답 {e.code}" + (f" · {e.msg}" if e.msg else "")
     return f"처리 중 오류 ({type(e).__name__})"
@@ -387,6 +391,11 @@ def keys_ok():
     return bool(bs.CID and bs.SECRET and bs.PROXY)
 
 
+def mine(rt, mk, yt):
+    """시안님이 앱 '보유'에 갖고 있는 종목인가 (증권사 자동 반영 포함 · 중계 호출 없음)"""
+    return yt in ((getattr(rt, "MY_HOLD", None) or {}).get(mk) or {})
+
+
 def propose_kr5(rt, a, now):
     """엔진: 시안님께 국장 매수 타점을 보낸 직후 (점검 '높음'만)"""
     try:
@@ -395,7 +404,7 @@ def propose_kr5(rt, a, now):
             return
         lv, t = a["lv"], a["ticker"]
         sym = t.split(".")[0]
-        if not re.fullmatch(r"[0-9A-Z]{6}", sym):
+        if not re.fullmatch(r"[0-9A-Z]{6}", sym) or mine(rt, "kr", t):   # 직접 갖고 있는 종목은 제안도 안 해요
             return
         st = load()
         if any(p["sym"] == sym and p["status"] in ("wait", "ok", "sending") for p in st["props"]) or \
@@ -435,6 +444,8 @@ def propose_swing(rt, mk, items, entry_day, now, fx=None):
         go = open_time(mk, d) + timedelta(minutes=3)
         when_ko = (f"{d.month}/{d.day} 아침 9:03" if mk == "kr" else f"{d.month}/{d.day} 밤 장 시작 3분 뒤")
         for x in items[:c["max_day"]]:
+            if mine(rt, mk, x["yt"]):                     # 직접 갖고 있는 종목은 제안도 안 해요
+                continue
             sym = x["yt"].split(".")[0] if mk == "kr" else x["yt"]
             if any(p["sym"] == sym and p["status"] in ("wait", "ok", "sending") for p in st["props"]) or \
                     any(y["sym"] == sym and y["status"] in ("ordered", "open", "selling") for y in st["pos"]):
@@ -583,8 +594,13 @@ def buy_now(rt, api, st, p, now):
     if px is not None and p["kind"] == "swing" and px > float(p["ref"]) * 1.03:
         raise TossError("gap-up", "시작 가격이 어제 종가보다 3% 넘게 높아서 사지 않았어요")
     acct = api.acct(st)
-    if held_qty(api, acct, p["sym"]) > 0:                # 직접 산 주식과 섞이면 구분할 수 없어서 아예 안 사요
-        raise TossError("already-held", "직접 갖고 계신 종목이라 자동으로 사지 않아요 (섞이면 구분할 수 없어요)")
+    if mine(rt, mk, p["yt"]) or held_qty(api, acct, p["sym"]) > 0:       # 직접 산 종목은 절대 안 사요
+        raise TossError("already-held", "직접 갖고 계신 종목이라 자동으로 사지 않아요")
+    j = api.call("GET", "/api/v1/orders", acct=acct, params={"status": "OPEN", "symbol": p["sym"]})
+    if not isinstance(j, dict) or not isinstance(j.get("orders"), list):
+        raise TossError("holdings", "걸려 있는 주문을 확인하지 못해서 사지 않았어요")
+    if j["orders"]:
+        raise TossError("own-order", "직접 넣으신 주문이 있는 종목이라 자동으로 사지 않아요")
     body = {"clientOrderId": f"tn-{p['id']}", "symbol": p["sym"], "side": "BUY", "quantity": str(int(p["qty"]))}
     if p["kind"] == "kr5":
         body.update(orderType="LIMIT", price=str(int(p["buy"])), timeInForce="DAY")
@@ -601,7 +617,7 @@ def buy_now(rt, api, st, p, now):
 
 def held_qty(api, acct, sym):
     """토스증권 계좌에 이미 있는 그 종목 수량 (모르면 오류를 내서 사지 않아요)"""
-    j = api.call("GET", "/api/v1/holdings", acct=acct)
+    j = api.holds = getattr(api, "holds", None) or api.call("GET", "/api/v1/holdings", acct=acct)   # 한 번 확인할 때 한 번만 받아요
     if not isinstance(j, dict) or not isinstance(j.get("items"), list):
         raise TossError("holdings", "보유 종목을 확인하지 못해서 사지 않았어요")
     q = 0.0
@@ -610,6 +626,44 @@ def held_qty(api, acct, sym):
         if s == sym or s == "A" + sym:
             q += float(str(i.get("quantity") or 0).replace(",", "") or 0)
     return q
+
+
+def mixed(api, st, pos, now):
+    """직접 사고파신 것이 섞였나 (계좌 수량 ≠ 자동으로 산 수량). 섞였으면 손을 떼고 True"""
+    if pos.get("release"):
+        return release(api, st, pos, now)
+    q = held_qty(api, api.acct(st), pos["sym"])
+    pos["hold_seen"] = now.isoformat()
+    touch()
+    if abs(q - ours(pos)) < 1e-9:
+        pos["short"] = 0
+        return False
+    if q < ours(pos):                                    # 체결 직후 계좌 반영이 늦을 수 있어서 두 번 이어질 때만
+        pos["short"] = int(pos.get("short") or 0) + 1
+        if pos["short"] < 2:
+            pos["hold_seen"] = None
+            return False
+    pos["release"] = True
+    return release(api, st, pos, now)
+
+
+def release(api, st, pos, now):
+    """손 떼기: 걸어 둔 매도를 모두 취소하고 기록에서 '직접 관리'로 (취소가 안 되면 다음 실행에 다시)"""
+    acct = api.acct(st)
+    if pos.get("cond_id"):
+        sync_cond(api, st, pos, now)
+        if pos["status"] == "closed":
+            return True
+        if pos.get("cond_order"):
+            cancel_order(api, acct, pos["cond_order"])
+            return True
+        if pos.get("cond_id"):
+            cancel_cond(api, acct, pos)
+    pos.update(status="manual", closed=now.isoformat())
+    note(st, now, pos["kind"], pos["mk"], pos["name"], "manual")
+    tg_text(f"✋ {pos['name']}: 직접 사고파신 것이 있어서 자동 매매가 손을 뗐어요.\n걸어 둔 손절·목표 주문을 취소했고, 앞으로 이 종목은 팔지 않아요. "
+            f"자동으로 산 {ours(pos)}주도 손절이 없으니 토스증권 앱에서 직접 관리해 주세요.")
+    return True
 
 
 def submit(api, st, p, body, now):
@@ -711,12 +765,18 @@ def sell_now(rt, api, st, p, now):
     acct = api.acct(st)
     if pos.get("cond_id") and pos["status"] == "open":
         sync_cond(api, st, pos, now)                     # 걸어 둔 주문이 이미 팔았는지 먼저 확인
-        if pos["status"] == "open" and pos.get("cond_id"):
-            if pos.get("cond_order"):                    # 조건이 닿아 나간 지정가가 아직 안 팔림 → 취소하고 다시
-                cancel_order(api, acct, pos["cond_order"])
+        if pos["status"] == "open" and pos.get("cond_order"):   # 조건이 닿아 나간 지정가가 아직 안 팔림 → 취소하고 다시
+            cancel_order(api, acct, pos["cond_order"])
+            raise Retry("걸려 있던 매도 주문이 아직 안 풀렸어요. 토스증권 앱에서 확인해 주세요")
+    if pos["status"] == "open" and ours(pos) > 0:
+        if mixed(api, st, pos, now):                     # 직접 산 것이 섞였으면 팔지 않고 손을 떼요
+            if pos["status"] == "open":
                 raise Retry("걸려 있던 매도 주문이 아직 안 풀렸어요. 토스증권 앱에서 확인해 주세요")
+        elif pos.get("short"):
+            raise Retry("계좌 수량이 기록과 달라서 팔지 않았어요. 토스증권 앱에서 확인해 주세요")
+        elif pos.get("cond_id"):
             cancel_cond(api, acct, pos)
-    if pos["status"] == "closed" or ours(pos) <= 0:
+    if pos["status"] != "open" or ours(pos) <= 0:
         p["status"] = "done"
         return touch()
     j = api.call("GET", "/api/v1/sellable-quantity", acct=acct, params={"symbol": pos["sym"]})
@@ -724,10 +784,7 @@ def sell_now(rt, api, st, p, now):
         raise Retry("팔 수 있는 수량을 확인하지 못했어요")
     can = int(float(str(j["sellableQuantity"]).replace(",", "")))
     if can <= 0:
-        if held_qty(api, acct, pos["sym"]) > 0:
-            raise Retry("다른 주문에 묶여 있어서 팔 수 없어요. 토스증권 앱에서 확인해 주세요")
-        p["status"] = "done"
-        return close_pos(st, pos, now, None, f"ℹ {pos['name']}: 이미 계좌에 없어요 (직접 파신 것으로 볼게요).")
+        raise Retry("다른 주문에 묶여 있어서 팔 수 없어요. 토스증권 앱에서 확인해 주세요")
     n = min(ours(pos), can)                              # 이 도구로 산 수량까지만
     submit(api, st, p, {"clientOrderId": f"tn-{p['id']}", "symbol": pos["sym"], "side": "SELL", "orderType": "MARKET",
                         "quantity": str(n)}, now)
@@ -833,7 +890,11 @@ def check_order(rt, book, now, st, pos):
         note(st, now, pos["kind"], pos["mk"], pos["name"], "filled", qty=filled, px=avg)
         tg_text(f"✅ 체결됐어요 · {pos['name']} {filled}주 · 평균 {_money(pos['mk'], avg or 0)}")
         RUN_NOTE.append("체결")
-        protect(api, st, pos, now)
+        if held_qty(api, api.acct(st), pos["sym"]) > filled:   # 사는 사이에 직접도 사셨으면 손절도 걸지 않아요
+            pos["release"] = True
+            release(api, st, pos, now)
+        else:
+            protect(api, st, pos, now)
     elif stt in ("CANCELED", "REJECTED"):
         pos.update(status="canceled", closed=now.isoformat())
         note(st, now, pos["kind"], pos["mk"], pos["name"], "canceled", ok=stt == "CANCELED")
@@ -978,6 +1039,15 @@ def watch_open(rt, book, now, st, pos):
         return close_pos(st, pos, now, None, f"ℹ {pos['name']}: 남은 수량이 없어요")
     if not session_open(mk, now):
         return
+    chk = _since(pos, "hold_seen")
+    if pos.get("release") or chk is None or now - chk >= HOLD_CHECK:     # 직접 사고파신 것이 섞였으면 손 떼기
+        if pos.get("cond_id") and not pos.get("release"):
+            sync_cond(api, st, pos, now)                 # 조건주문이 판 것을 '직접 파신 것'으로 잘못 보지 않게 먼저
+            if pos["status"] == "closed":
+                return
+        # 조건주문이 팔고 있는 중이면 수량이 잠깐 달라서, 끝난 뒤에 확인해요
+        if (pos.get("release") or not pos.get("cond_order")) and mixed(api, st, pos, now):
+            return
     px, lo, hi = last_price(rt, pos, now, datetime.fromisoformat(pos["opened"]))
     seen, stop = _since(pos, "cond_seen"), float(pos["stop"])
     hit = (lo is not None and lo <= stop) or (pos["kind"] == "kr5" and pos.get("tgt") and hi is not None and hi >= float(pos["tgt"]))
