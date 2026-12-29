@@ -28,6 +28,11 @@ import requests
 import app_bridge as ab
 import price_watch as pw
 
+try:                                   # 지금 살 자리 알림 (시안님 텔레그램 전용 · 파일이 없어도 그대로)
+    import prime_buy
+except Exception:
+    prime_buy = None
+
 NEW_WINDOW = {"kr": timedelta(hours=52), "us": timedelta(hours=52), "crypto": timedelta(hours=16)}   # 모의 투자 결과가 아직 없을 때
 MAX_AGE = timedelta(days=7)
 EXIT_AGE = timedelta(days=62)     # 매도가·손절가는 산 뒤 최대 60일까지 봐요
@@ -299,8 +304,15 @@ def run(rt, book, now):
     rows = fetch(now - EXIT_AGE)
     wait = [a for a in rows if waiting(a, now)]
     hold = [a for a in rows if entry_of(a) and exit_state(a).get("st", "") not in FINAL_X]
+    prime_ids, pnote = set(), ""
+    try:                                                         # 조건을 모두 통과한 자리: 따로 알리고, 파는 규칙도 따로 따라가요
+        if prime_buy:
+            prime_ids, pnote = prime_buy.run(rt, book, now, rows)
+    except Exception as e:
+        rt.log(f"살 자리 알림 실패 ({ab.why(e)})")
+        pnote = " · 살 자리 알림 실패"
     if not wait and not hold:
-        return ""
+        return pnote
     live_w = [a for a in wait if pw.watching(rt, a["market"], now)]
     live_h = [a for a in hold if pw.watching(rt, a["market"], now)]
     yts = []
@@ -334,7 +346,7 @@ def run(rt, book, now):
                             ctx["pushed"] += n
             except Exception as e:
                 rt.log(f"도착 알림 푸시 실패 ({ab.why(e)})")
-        if kakao_on and any(str(a["id"]) in tk for a in group):
+        if kakao_on and any(str(a["id"]) in tk and str(a["id"]) not in prime_ids for a in group):
             try:
                 ctx["token"] = ctx["token"] or rt.base.get_access_token()
                 rt.send_short(ctx["token"], text)
@@ -417,5 +429,5 @@ def run(rt, book, now):
     if parts:
         more = f" · 같은 종목 묶음 {len(events) - len(groups)}건" if len(events) > len(groups) else ""
         more += f" · 6시간 안 같은 알림이라 조용히 {quiet}건" if quiet else ""
-        return f" · {' · '.join(parts)} (푸시 {ctx['pushed']}건 · 카톡 {ctx['kakao']}건{more})" + nnote
-    return f" · 도착 알림 대기 {len(wait)}개 · 보유 {len(hold)}개" + nnote
+        return f" · {' · '.join(parts)} (푸시 {ctx['pushed']}건 · 카톡 {ctx['kakao']}건{more})" + nnote + pnote
+    return f" · 도착 알림 대기 {len(wait)}개 · 보유 {len(hold)}개" + nnote + pnote
