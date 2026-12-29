@@ -31,7 +31,7 @@ STATE_FILE = os.environ.get("BLOG_STATE_FILE", "blog_state.json")
 MAX_NEW = int(os.environ.get("BLOG_MAX_NEW", "2") or 2)
 CHANNEL_URL = os.environ.get("CHANNEL_URL", "https://t.me/ipo_alarm_kr").strip()
 KMONG_IPO = "https://kmong.com/gig/882628"   # 공모주 청약 관리 템플릿 (크몽)
-CONTENT_VER = 2                                # 글 모양을 바꾸면 올려서 기존 글도 한 번 새로 고쳐요
+CONTENT_VER = 3                                # 글 모양을 바꾸면 올려서 기존 글도 한 번 새로 고쳐요
 REDIRECT = "http://localhost"
 API = "https://www.googleapis.com/blogger/v3"
 WEEK = "월화수목금토일"
@@ -122,6 +122,7 @@ def content_of(it, today, dm=None):
         "증거금 비율과 최소 수량은 증권사 공고에서 한 번 더 확인해 주세요.</p>",
         "<h3>어느 증권사에서 청약할까</h3>",
         f"<p>{broker_txt}</p>",
+        '<p>🧮 내 청약 주수로 몇 주 받을지 궁금하다면 <a href="https://ipo-alarm-kr.blogspot.com/p/blog-page.html">공모주 균등 배정 계산기</a>로 미리 계산해 보세요.</p>',
         "<h3>청약 전에 확인할 것</h3>",
         "<ul>"
         "<li><b>기관 수요예측 경쟁률</b>: 높을수록 기관 관심이 크다는 뜻이에요.</li>"
