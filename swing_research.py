@@ -336,11 +336,26 @@ def run_market(mk, data, idx_df, watch):
               "h2": round(float(seg.iloc[-1] / mid.iloc[0] - 1) * 100, 1)}
     except Exception:
         pass
+    bhu = {}                                       # 2026-12-29: 같은 종목들을 똑같이 나눠 그냥 들고 있었다면 (지금 대형주로 과거를 시험하는 '생존 편향'을 같이 보려고)
+    try:
+        rets = pd.DataFrame({t: d["Close"].pct_change() for t, d in prepared.items() if len(d) > 260})
+        rets = rets[(rets.index >= begin) & (rets.index <= end)]
+        ew = rets.mean(axis=1, skipna=True).fillna(0.0)          # 매일 같은 비중 · 그날 자료가 있는 종목만
+        eq = (1 + ew).cumprod().to_numpy(float)
+        yrs = max((end - begin).days / 365.25, 0.5)
+        pk = np.maximum.accumulate(eq)
+        mid_i = int(np.searchsorted(ew.index, split_at))
+        bhu = {"cagr": round((float(eq[-1]) ** (1 / yrs) - 1) * 100, 1), "mdd": round(float(np.max((pk - eq) / pk)) * 100, 1),
+               "total": round((float(eq[-1]) - 1) * 100, 1), "n": int(rets.shape[1]),
+               "h1": round((float(eq[mid_i - 1]) - 1) * 100, 1) if 0 < mid_i < len(eq) else None,
+               "h2": round((float(eq[-1] / eq[mid_i - 1]) - 1) * 100, 1) if 0 < mid_i < len(eq) else None}
+    except Exception:
+        bhu = {}
     span = {"from": begin.date().isoformat(), "split": pd.Timestamp(split_at).date().isoformat(), "to": end.date().isoformat()}
     trade_rows = [{"run": RUN, "market": mk, "combo": c, "tk": t, "ta": e.date().isoformat(), "tx": x.date().isoformat(),
                    "ret": round(float(r) * 100, 3), "hold": int(h), "ex": round(float(xr) * 100, 3)}
                   for c, tl in keep.items() for t, e, x, r, h, xr in tl]
-    return rows, {"span": span, "bh": bh, "trades": trade_rows}
+    return rows, {"span": span, "bh": bh, "bhu": bhu, "trades": trade_rows}
 
 
 def robust(r):

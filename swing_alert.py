@@ -13,6 +13,7 @@
 #
 #  기록은 앱 서버 kv 'swing_live' (앱 '스윙 타점' 화면이 이걸 읽어요) · 공개 기록에는 숫자만 남겨요
 
+import json
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -56,6 +57,20 @@ US_NAMES = {"AAPL": "애플", "MSFT": "마이크로소프트", "NVDA": "엔비�
             "GE": "GE 에어로스페이스", "BA": "보잉", "SPY": "S&P500 SPY", "QQQ": "나스닥100 QQQ", "IWM": "러셀2000 IWM",
             "SOXX": "반도체 SOXX", "DIA": "다우 DIA"}
 
+def bt_now():
+    """앱에 보일 연구 결과: 고른 방식 숫자(BT) + 최근 주간 연구의 '같은 종목 똑같이 나눠 들고 있기'(생존 편향 확인용)"""
+    bt = json.loads(json.dumps(BT))
+    try:
+        mk_ = ((ab.get_kv("swing") or {}).get("markets") or {})
+        for mk in ("kr", "us"):
+            u = (mk_.get(mk) or {}).get("bhu") or {}
+            if u.get("cagr") is not None and u.get("mdd") is not None:
+                bt.setdefault("bhu", {})[mk] = {"cagr": u["cagr"], "mdd": u["mdd"], "n": u.get("n")}
+    except Exception:
+        pass
+    return bt
+
+
 STATE = None                                     # 이번 실행에서 읽은 kv 'swing_live'
 DIRTY = False
 
@@ -85,6 +100,8 @@ def load():
         STATE.setdefault("scan", {})
         STATE.setdefault("sig", {})
         DIRTY = not isinstance(s, dict)                  # 처음이면 연구 결과(bt)라도 저장해서 앱에 화면이 생기게
+        if not (STATE.get("bt") or {}).get("bhu") and ((ab.get_kv("swing") or {}).get("markets") or {}).get("kr", {}).get("bhu"):
+            DIRTY = True                                 # 주간 연구에 '같은 종목 들고 있기'가 새로 생기면 한 번 저장
     return STATE
 
 
@@ -92,7 +109,7 @@ def save(now):
     global DIRTY
     if not DIRTY or STATE is None or not ab.enabled():
         return
-    STATE["bt"] = BT
+    STATE["bt"] = bt_now()
     STATE["at"] = now.isoformat()
     STATE["closed"] = STATE["closed"][-200:]
     try:
