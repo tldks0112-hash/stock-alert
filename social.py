@@ -82,6 +82,7 @@ def naver_text(mon, sel, last):
     if last:
         b += ["", "■ 지난주 상장 첫날 결과"]
         b += [f"▪ {r['name']}: 공모가 {lr.won(r['offer'])}, 시초가 {lr.won(r['open'])}, 첫날 종가 {lr.won(r['close1'])} ({lr.fp(lr.pct(r['close1'], r['offer']))})" for r in last]
+    b += ["", "■ 청약 기록 관리", "청약할 때마다 증거금·환불금·손익을 자동으로 계산해 주는 엑셀 템플릿: https://kmong.com/gig/882628"]
     b += ["", "■ 매일 자동 알림 받기", f"청약 시작·마감일, 공모가 확정, 경쟁률, 상장 첫날 결과를 텔레그램으로 무료로 받아 보세요: {CHANNEL}",
           "", "※ 투자 권유가 아니며 일정과 가격은 바뀔 수 있어요.", "", "#공모주 #공모주청약 #공모주일정 #청약일정 #IPO #신규상장"]
     return t, "\n".join(b)

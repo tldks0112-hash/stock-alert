@@ -30,6 +30,8 @@ DRY = os.environ.get("DRY_RUN", "") not in ("", "0", "false")
 STATE_FILE = os.environ.get("BLOG_STATE_FILE", "blog_state.json")
 MAX_NEW = int(os.environ.get("BLOG_MAX_NEW", "2") or 2)
 CHANNEL_URL = os.environ.get("CHANNEL_URL", "https://t.me/ipo_alarm_kr").strip()
+KMONG_IPO = "https://kmong.com/gig/882628"   # 공모주 청약 관리 템플릿 (크몽)
+CONTENT_VER = 2                                # 글 모양을 바꾸면 올려서 기존 글도 한 번 새로 고쳐요
 REDIRECT = "http://localhost"
 API = "https://www.googleapis.com/blogger/v3"
 WEEK = "월화수목금토일"
@@ -129,6 +131,7 @@ def content_of(it, today, dm=None):
         "</ul>",
         f"<p>환불일은 보통 청약 마감 2영업일 뒤라서 약 {kd(refund)}로 계산했어요. "
         "공휴일이 끼면 늦어질 수 있어요.</p>",
+        f'<p>📊 청약할 때마다 증거금·환불금·손익을 자동으로 계산해 주는 <a href="{KMONG_IPO}">공모주 청약 관리 엑셀 템플릿</a>도 있어요.</p>',
         f'<p>📢 공모주 청약 시작·마감·공모가 확정·경쟁률을 텔레그램으로 바로 받아 보세요: '
         f'<a href="{e(CHANNEL_URL)}">{e(CHANNEL_URL)}</a></p>',
         f"<p style=\"color:#777;font-size:13px\">※ 투자 권유가 아니에요. 일정과 가격은 증권신고서 정정 등으로 바뀔 수 있어요. "
@@ -226,7 +229,7 @@ def main():
         if not rec:
             continue
         dm = demand.get(it["name"])
-        sig = [it["fixed"], it["ratio"], it["start"], it["end"], it["band"], dm["ratio"] if dm else None]
+        sig = [it["fixed"], it["ratio"], it["start"], it["end"], it["band"], dm["ratio"] if dm else None, CONTENT_VER]
         if rec.get("sig") == sig:
             continue
         if DRY:
@@ -250,7 +253,7 @@ def main():
             "title": title_of(it), "content": body, "labels": ["공모주", "청약일정", it["name"]]})
         posts[it["name"]] = {"id": p["id"], "url": p.get("url"), "end": it["end"],
                              "sig": [it["fixed"], it["ratio"], it["start"], it["end"], it["band"],
-                                     demand[it["name"]]["ratio"] if it["name"] in demand else None]}
+                                     demand[it["name"]]["ratio"] if it["name"] in demand else None, CONTENT_VER]}
         print("새 글:", it["name"], p.get("url"))
         send_naver_copy(title_of(it), body)
         time.sleep(5)

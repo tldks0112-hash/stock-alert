@@ -146,7 +146,8 @@ def month_post(rows, y, m, today):
     tips = ("<h3>표 보는 법</h3><ul><li><b>시초가</b>: 상장 첫날 오전 9시에 정해지는 첫 가격이에요. 공모가의 60%~400% 사이에서 정해져요.</li>"
             "<li><b>공모가 대비</b>: 첫날 종가가 공모가보다 몇 % 높거나 낮은지예요. 균등 배정 물량을 첫날 판 경우의 대략적인 수익률이에요.</li>"
             "<li><b>스팩</b>: 기업 인수를 목적으로 만든 회사라 보통 공모가 근처에서 움직여요.</li></ul>")
-    cta = (f'<p>📢 공모주 청약 일정과 상장 결과를 텔레그램으로 바로 받아 보세요: <a href="{CHANNEL_URL}">{CHANNEL_URL}</a></p>'
+    cta = (f'<p>📊 내 공모주 수익을 자동으로 정리하고 싶다면: <a href="https://kmong.com/gig/882628">공모주 청약 관리 엑셀 템플릿</a></p>'
+           f'<p>📢 공모주 청약 일정과 상장 결과를 텔레그램으로 바로 받아 보세요: <a href="{CHANNEL_URL}">{CHANNEL_URL}</a></p>'
            f'<p style="color:#777;font-size:13px">※ 투자 권유가 아니에요. 수수료·세금은 반영하지 않았어요. '
            f'자료 출처: 38커뮤니케이션, 마지막 업데이트 {today.year}년 {today.month}월 {today.day}일</p>')
     return title, summary + table + tips + cta
