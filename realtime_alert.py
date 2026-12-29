@@ -79,6 +79,10 @@ try:                                   # 매수 타점 켜짐 · 쉼 상태 (앱
     import buy_gate
 except Exception:
     buy_gate = None
+try:                                   # 토스증권 자동 매매 (텔레그램 '사기' 단추를 눌러야 주문 · 기본 꺼짐)
+    import toss_trade
+except Exception:
+    toss_trade = None
 try:                                   # 의견 답글 메일 (파일이 없어도 엔진은 그대로)
     import mailer
 except ImportError:
@@ -1821,6 +1825,8 @@ def owner_deliver(items, now, state, book, token=None):
             sell_mark(book, a["key"], a["price"], now)
         if a["side"] == "buy":
             track_start(book, a["market"], a["ticker"], a["lv"], a["bar"], now, a.get("grade") or "높음")
+            if toss_trade and a["market"] == "kr":   # 자동 매매가 켜져 있으면 '사기' 단추 제안 (점검 '높음'만)
+                toss_trade.propose_kr5(sys.modules[__name__], a, now)
     return len(items)
 
 
@@ -1915,6 +1921,12 @@ def hold_fast_loop(state, card, book, t_start, force=False):
                 except Exception as e:
                     fails += 1
                     log(f"보유 빠른 알림 보내기 실패 ({type(e).__name__})")
+            if toss_trade:                        # 자동 매매: '사기' 단추를 빨리 받고 주문 · 체결 확인
+                try:
+                    toss_trade.step(sys.modules[__name__], book, now, fast=True)
+                except Exception as e:
+                    fails += 1
+                    log(f"자동 매매 빠른 확인 실패 ({type(e).__name__})")
     finally:
         fetch_many, FAST = orig, False
     if not rounds:
@@ -2108,6 +2120,12 @@ def main():
     except Exception as e:
         log(f"매수 상태 실패 ({app_bridge.why(e)})")
         hold_note += " · 매수 상태 실패"
+    try:                                          # 토스증권 자동 매매: 단추 확인 · 주문 · 체결 · 조건주문
+        if toss_trade:
+            hold_note += toss_trade.step(sys.modules[__name__], book, now)
+    except Exception as e:
+        log(f"자동 매매 실패 ({app_bridge.why(e)})")
+        hold_note += " · 자동 매매 실패"
     try:                                          # 월가 픽: 30분마다 새 13F 공시 확인
         if wallst:
             hold_note += wallst.run(sys.modules[__name__], book, now)

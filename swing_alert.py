@@ -262,10 +262,12 @@ def daily_scan(rt, mk, now, day, after, my_hold):
     cands.sort(key=lambda c: (0 if c["strat"] != "brk" else 1, c["rank"]))
     take, skipped = cands[:max(0, free)], max(0, len(cands) - max(0, free))
     entry_day = next_session_day(rt, mk, day).isoformat()
+    new_pos = []
     for c in take:
-        st["pos"].append({"id": f"{mk}-{c['yt']}-{day.isoformat()}", "mk": mk, "yt": c["yt"], "name": c["name"], "strat": c["strat"],
-                          "sig_day": day.isoformat(), "sig_close": c["close"], "atr": c["atr"], "status": "wait",
-                          "entry_day": entry_day, "stop_est": round(c["close"] - ATR_STOP * c["atr"], 4)})
+        new_pos.append({"id": f"{mk}-{c['yt']}-{day.isoformat()}", "mk": mk, "yt": c["yt"], "name": c["name"], "strat": c["strat"],
+                        "sig_day": day.isoformat(), "sig_close": c["close"], "atr": c["atr"], "status": "wait",
+                        "entry_day": entry_day, "stop_est": round(c["close"] - ATR_STOP * c["atr"], 4)})
+    st["pos"] += new_pos
     il = idx_d.iloc[-1]
     up = bool(il["Close"] > il["S200"]) if il["S200"] == il["S200"] else None
     st["sig"][mk] = {"day": day.isoformat(), "entry_day": entry_day, "skipped": skipped,
@@ -288,7 +290,23 @@ def daily_scan(rt, mk, now, day, after, my_hold):
                  ", ".join(c["name"] for c in take[:5]) + (" 외" if len(take) > 5 else "") + f" · {when} 시가 기준 · 손절가는 앱에서", now, f"swing-{mk}-{day}")
     for c in msgs:
         sell_alert(rt, c, now, my_hold, daily=True)
+    tt = getattr(rt, "toss_trade", None)
+    if tt:                                                     # 토스증권 자동 매매 (켜져 있을 때만): '사기' 단추 · 40거래일 정리
+        for c in msgs:
+            tt.on_swing_close(c, now)
+        if new_pos:
+            tt.propose_swing(rt, mk, new_pos, entry_day, now, fx=usd_krw(rt) if mk == "us" else None)
     return f"스윙 {MK_KO[mk]}: 후보 {len(take)}개" + (f" (자리 없어 뺀 것 {skipped})" if skipped else "") + (f" · 정리 {len(msgs)}개" if msgs else "")
+
+
+def usd_krw(rt):
+    """원/달러 (미장 1회 금액 계산용) — 못 받으면 1,400원으로"""
+    try:
+        d = rt.fetch_many(["KRW=X"], "5d", "1d").get("KRW=X")
+        v = float(d["Close"].dropna().iloc[-1])
+        return v if 800 < v < 3000 else 1400.0
+    except Exception:
+        return 1400.0
 
 
 def close_pos(p, px, day, why):

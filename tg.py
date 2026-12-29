@@ -85,7 +85,7 @@ def _link(ab):
     except Exception as e:
         print(f"텔레그램 봇 확인 실패 ({type(e).__name__})")
     r = _req("getUpdates", "get", params={"limit": 100, "timeout": 0,
-                                         "allowed_updates": json.dumps(["message", "my_chat_member", "channel_post"])})
+                                         "allowed_updates": json.dumps(["message", "callback_query", "my_chat_member", "channel_post"])})
     if not r.ok:
         print(f"텔레그램 메시지 확인 실패 {r.status_code} {_desc(r)}")
         return None
