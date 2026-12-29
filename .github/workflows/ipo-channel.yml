@@ -46,13 +46,19 @@ jobs:
           INTRO_POST: ${{ inputs.intro }}
         run: python ipo_channel.py
 
+      - name: 수요예측 결과(기관 경쟁률·확약) 올리기
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL }}
+        run: python demand_result.py
+
       - name: 올린 기록 저장
         if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          [ -f ipo_state.json ] || { echo "기록 파일 없음"; exit 0; }
-          git add ipo_state.json
+          git add ipo_state.json demand_state.json 2>/dev/null || true
           if git diff --cached --quiet; then echo "바뀐 기록 없음"; exit 0; fi
           git commit -m "공모주 알림 기록"
           for i in 1 2 3; do

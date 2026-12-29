@@ -68,7 +68,7 @@ def title_of(it):
     return f"{it['name']} 공모주 청약 일정·공모가·주간사 정리 ({s.month}월 {s.day}일 청약)"
 
 
-def content_of(it, today):
+def content_of(it, today, dm=None):
     e = html.escape
     s, en = date.fromisoformat(it["start"]), date.fromisoformat(it["end"])
     days = (en - s).days + 1
@@ -79,6 +79,8 @@ def content_of(it, today):
     rows = [("청약 기간", f"{kd(s)} ~ {kd(en)} ({days}일간)"),
             ("희망 공모가", f"{e(it['band'])}원" if it["band"] else "미정"),
             ("확정 공모가", f"<b>{e(it['fixed'])}원</b>" if it["fixed"] else "아직 확정 전"),
+            ("기관 경쟁률", f"{dm['ratio']:,.2f} : 1" if dm else "수요예측 후 발표"),
+            ("의무보유 확약", e(dm["lockup"]) if dm and dm["lockup"] not in ("", "-") else ("공시 없음" if dm else "수요예측 후 발표")),
             ("청약 경쟁률", e(it["ratio"]) if it["ratio"] else "청약 마감 후 발표"),
             ("주간사", e(", ".join(brokers)) if brokers else "미정"),
             ("환불일(예상)", f"약 {kd(refund)}")]
@@ -212,20 +214,26 @@ def main():
     state = load_state()
     posts = state.setdefault("posts", {})
     tok = None if DRY else access_token()
+    try:
+        import demand_result
+        demand = demand_result.lookup()
+    except Exception as ex:  # noqa: BLE001
+        print("수요예측 결과 건너뜀:", ex); demand = {}
 
     # 1) 이미 쓴 글: 공모가·경쟁률·일정이 바뀌었으면 고치기
     for it in items:
         rec = posts.get(it["name"])
         if not rec:
             continue
-        sig = [it["fixed"], it["ratio"], it["start"], it["end"], it["band"]]
+        dm = demand.get(it["name"])
+        sig = [it["fixed"], it["ratio"], it["start"], it["end"], it["band"], dm["ratio"] if dm else None]
         if rec.get("sig") == sig:
             continue
         if DRY:
             print("[고칠 글]", title_of(it))
         else:
             api("PATCH", f"/blogs/{BLOG_ID}/posts/{rec['id']}", tok,
-                json={"title": title_of(it), "content": content_of(it, today)})
+                json={"title": title_of(it), "content": content_of(it, today, dm)})
             print("고침:", it["name"], rec.get("url"))
         rec["sig"] = sig
         time.sleep(2)
@@ -234,14 +242,15 @@ def main():
     todo = sorted((it for it in items if it["name"] not in posts and date.fromisoformat(it["end"]) >= today),
                   key=lambda x: x["start"])[:MAX_NEW]
     for it in todo:
-        body = content_of(it, today)
+        body = content_of(it, today, demand.get(it["name"]))
         if DRY:
             print("[새 글]", title_of(it), "\n", body[:1500], "\n")
             continue
         p = api("POST", f"/blogs/{BLOG_ID}/posts/", tok, json={
             "title": title_of(it), "content": body, "labels": ["공모주", "청약일정", it["name"]]})
         posts[it["name"]] = {"id": p["id"], "url": p.get("url"), "end": it["end"],
-                             "sig": [it["fixed"], it["ratio"], it["start"], it["end"], it["band"]]}
+                             "sig": [it["fixed"], it["ratio"], it["start"], it["end"], it["band"],
+                                     demand[it["name"]]["ratio"] if it["name"] in demand else None]}
         print("새 글:", it["name"], p.get("url"))
         send_naver_copy(title_of(it), body)
         time.sleep(5)
